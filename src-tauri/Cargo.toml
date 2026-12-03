@@ -60,6 +60,16 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 devtools = ["tauri/devtools"]
 
+# Dev/test builds: keep only line tables for our crate (panics and backtraces still
+# show file:line) and no debug info for dependencies. Full debug info is what made
+# target/debug grow to ~70 GB over time; this cuts each build to a fraction of that
+# and also links faster. Release builds are unaffected.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 panic = "abort"
 codegen-units = 1
