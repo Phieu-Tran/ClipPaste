@@ -63,7 +63,7 @@ export function BatchActionBar({
   const showMoveButton = folders.filter((f) => !f.is_system).length > 0 || selectedFolder;
 
   return (
-    <div className="animate-slide-up-in pointer-events-none absolute bottom-5 left-0 right-0 z-40 flex justify-center">
+    <div className="animate-slide-up-in pointer-events-none absolute right-0 bottom-5 left-0 z-40 flex justify-center">
       <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-border/60 bg-background/95 px-3 py-2 shadow-xl backdrop-blur-md">
         <span className="min-w-[82px] text-xs font-semibold text-primary">
           {t('batchBar.selected', { count: selectedClipIds.size })}
@@ -115,7 +115,7 @@ export function BatchActionBar({
                     value={bulkMoveSearch}
                     onChange={(e) => setBulkMoveSearch(e.target.value)}
                     placeholder={t('batchBar.searchFolders')}
-                    className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+                    className="min-w-0 flex-1 bg-transparent text-xs outline-hidden placeholder:text-muted-foreground"
                   />
                 </div>
                 <div className="max-h-64 overflow-y-auto py-1">
@@ -134,7 +134,7 @@ export function BatchActionBar({
                     >
                       <FolderInput size={13} className="text-blue-400" />
                       <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-                      <span className="text-[10px] tabular-nums text-muted-foreground">
+                      <span className="text-[10px] text-muted-foreground tabular-nums">
                         {folder.item_count}
                       </span>
                     </button>

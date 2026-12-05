@@ -2,7 +2,6 @@ use super::helpers::clip_to_item_async;
 use crate::database::Database;
 use crate::models::{Clip, ClipboardItem};
 use crate::utils;
-use once_cell::sync::Lazy;
 use std::collections::HashSet;
 use std::fs;
 use std::io::{Read as IoRead, Write as IoWrite};
@@ -21,8 +20,8 @@ const MAX_IMPORT_TOTAL_UNCOMPRESSED: u64 = 8 * 1024 * 1024 * 1024;
 const MAX_IMPORT_DB_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_IMPORT_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
 
-static DASHBOARD_STATS_CACHE: Lazy<parking_lot::Mutex<Option<(Instant, serde_json::Value)>>> =
-    Lazy::new(|| parking_lot::Mutex::new(None));
+static DASHBOARD_STATS_CACHE: parking_lot::Mutex<Option<(Instant, serde_json::Value)>> =
+    parking_lot::Mutex::new(None);
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ImportBackupPreview {
@@ -595,7 +594,7 @@ pub async fn export_data(
         let has_db = (0..archive.len()).any(|i| {
             archive
                 .by_index_raw(i)
-                .map(|f| f.name() == "clipboard.db")
+                .map(|f| f.name().is_ok_and(|name| name == "clipboard.db"))
                 .unwrap_or(false)
         });
         if !has_db {
@@ -680,7 +679,10 @@ fn validate_backup_archive(zip_path: &Path) -> Result<BackupArchiveSummary, Stri
 
     for i in 0..archive.len() {
         let entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|e| format!("Invalid backup: unreadable entry name: {}", e))?
+            .into_owned();
         if name.ends_with('/') {
             continue;
         }
@@ -754,7 +756,10 @@ fn extract_backup_archive(
     let mut extracted_total = 0u64;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|e| format!("Invalid backup: unreadable entry name: {}", e))?
+            .into_owned();
         if name.ends_with('/') {
             continue;
         }

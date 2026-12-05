@@ -7,12 +7,12 @@ interface ScratchpadModalProps {
   isPaste: boolean;
   itemTitle: string;
   goBack: () => void;
-  pasteTextareaRef: React.RefObject<HTMLTextAreaElement>;
+  pasteTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
   pasteContent: string;
   setPasteContent: (v: string) => void;
   doPaste: () => void;
   isPasting: boolean;
-  titleRef: React.RefObject<HTMLInputElement>;
+  titleRef: React.RefObject<HTMLInputElement | null>;
   editTitle: string;
   setEditTitle: (v: string) => void;
   editColor: string | null;
@@ -53,7 +53,7 @@ export function ScratchpadModal({
       >
         <button
           onClick={goBack}
-          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
           title={t('scratchpad.back')}
         >
           <ChevronLeft size={15} />
@@ -79,11 +79,11 @@ export function ScratchpadModal({
               if (e.key === 'Escape') goBack();
               if (e.key === 'Enter' && e.ctrlKey) doPaste();
             }}
-            className="h-full w-full flex-1 resize-none rounded-lg border border-border/30 bg-input/30 px-3 py-2 text-[13px] leading-relaxed text-foreground outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring"
+            className="h-full w-full flex-1 resize-none rounded-lg border border-border/30 bg-input/30 px-3 py-2 text-[13px] leading-relaxed text-foreground outline-hidden focus:border-primary/50 focus:ring-2 focus:ring-ring"
           />
         ) : (
           <>
-            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+            <label className="mb-1 block text-[10px] font-semibold tracking-wider text-muted-foreground/70 uppercase">
               Title
             </label>
             <input
@@ -93,10 +93,10 @@ export function ScratchpadModal({
               onKeyDown={(e) => {
                 if (e.key === 'Escape') goBack();
               }}
-              className="mb-2.5 w-full rounded-lg border border-border/30 bg-input/30 px-3 py-2 text-[13px] font-semibold text-foreground outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring"
+              className="mb-2.5 w-full rounded-lg border border-border/30 bg-input/30 px-3 py-2 text-[13px] font-semibold text-foreground outline-hidden focus:border-primary/50 focus:ring-2 focus:ring-ring"
               placeholder={t('scratchpad.titlePlaceholder')}
             />
-            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+            <label className="mb-1 block text-[10px] font-semibold tracking-wider text-muted-foreground/70 uppercase">
               {t('folderModal.color')}
             </label>
             <div className="mb-2.5 flex items-center gap-1.5">
@@ -125,7 +125,7 @@ export function ScratchpadModal({
                 />
               ))}
             </div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+            <label className="mb-1 block text-[10px] font-semibold tracking-wider text-muted-foreground/70 uppercase">
               {t('scratchpad.content')}
             </label>
             <textarea
@@ -135,7 +135,7 @@ export function ScratchpadModal({
                 if (e.key === 'Escape') goBack();
                 if (e.key === 'Enter' && e.ctrlKey) saveEdit();
               }}
-              className="w-full flex-1 resize-none rounded-lg border border-border/30 bg-input/30 px-3 py-2 text-[13px] leading-relaxed text-foreground outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring"
+              className="w-full flex-1 resize-none rounded-lg border border-border/30 bg-input/30 px-3 py-2 text-[13px] leading-relaxed text-foreground outline-hidden focus:border-primary/50 focus:ring-2 focus:ring-ring"
               rows={10}
               placeholder={t('scratchpad.contentPlaceholder')}
             />

@@ -198,7 +198,7 @@ export function SyncTab() {
               </div>
               <button
                 onClick={handleDisconnect}
-                className="flex items-center gap-1 rounded px-2 py-1 text-xs text-red-400 hover:bg-red-500/10"
+                className="flex items-center gap-1 rounded-sm px-2 py-1 text-xs text-red-400 hover:bg-red-500/10"
               >
                 <LogOut size={14} />
                 Disconnect
@@ -287,7 +287,7 @@ export function SyncTab() {
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 rounded bg-card/60 px-2 py-1.5">
+                  <div className="flex items-center gap-1.5 rounded-sm bg-card/60 px-2 py-1.5">
                     <ArrowUpFromLine size={12} className="text-blue-400" />
                     <span>
                       {t('sync.pushed', {
@@ -295,13 +295,13 @@ export function SyncTab() {
                       })}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 rounded bg-card/60 px-2 py-1.5">
+                  <div className="flex items-center gap-1.5 rounded-sm bg-card/60 px-2 py-1.5">
                     <ArrowDownToLine size={12} className="text-emerald-400" />
                     <span>
                       {status.last_report.pulled_clips + status.last_report.pulled_folders} pulled
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 rounded bg-card/60 px-2 py-1.5">
+                  <div className="flex items-center gap-1.5 rounded-sm bg-card/60 px-2 py-1.5">
                     <Trash2 size={12} className="text-rose-400" />
                     <span>{status.last_report.deleted} deleted</span>
                   </div>

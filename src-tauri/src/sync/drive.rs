@@ -67,7 +67,7 @@ fn parse_retry_after(resp: &reqwest::Response) -> Option<u64> {
 impl DriveClient {
     pub fn new(access_token: &str) -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: crate::sync::http_client(),
             access_token: access_token.to_string(),
         }
     }

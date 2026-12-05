@@ -436,7 +436,7 @@ export function BackupTab({
                   {importNotice.message}
                 </div>
                 {importNotice.error && importNotice.error !== importNotice.message ? (
-                  <div className="mt-1 break-words text-[11px] leading-5 opacity-80">
+                  <div className="mt-1 text-[11px] leading-5 wrap-break-word opacity-80">
                     {importNotice.error}
                   </div>
                 ) : null}

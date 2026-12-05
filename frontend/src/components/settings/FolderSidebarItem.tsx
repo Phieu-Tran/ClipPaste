@@ -82,7 +82,7 @@ export function FolderSidebarItem({
               type="text"
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
-              className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-1 text-sm focus:ring-2 focus:ring-ring focus:outline-hidden"
               autoFocus
               onKeyDown={(e) => {
                 if (e.key === 'Enter') onSaveRename();
@@ -91,14 +91,14 @@ export function FolderSidebarItem({
             />
             <button
               onClick={onSaveRename}
-              className="rounded p-1.5 text-primary hover:bg-primary/10"
+              className="rounded-sm p-1.5 text-primary hover:bg-primary/10"
               title={t('common.save')}
             >
               <Check size={13} />
             </button>
             <button
               onClick={onCancelRename}
-              className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="rounded-sm p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
               title={t('common.cancel')}
             >
               <X size={13} />
@@ -110,7 +110,7 @@ export function FolderSidebarItem({
               onClick={() => setEditingIcon(null)}
               title={t('folderModal.noIcon')}
               className={clsx(
-                'flex h-6 w-6 items-center justify-center rounded border text-[10px] font-semibold transition-colors',
+                'flex h-6 w-6 items-center justify-center rounded-sm border text-[10px] font-semibold transition-colors',
                 editingIcon === null
                   ? 'border-primary bg-primary/15 text-primary'
                   : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -125,7 +125,7 @@ export function FolderSidebarItem({
                   onClick={() => setEditingIcon(key)}
                   title={key}
                   className={clsx(
-                    'flex h-6 w-6 items-center justify-center rounded border transition-colors',
+                    'flex h-6 w-6 items-center justify-center rounded-sm border transition-colors',
                     editingIcon === key
                       ? 'border-primary bg-primary/15'
                       : 'border-transparent hover:bg-accent',
@@ -143,7 +143,7 @@ export function FolderSidebarItem({
               onClick={() => setEditingColor(null)}
               title={t('folderModal.autoColor')}
               className={clsx(
-                'h-5 w-5 rounded-full border-2 bg-gradient-to-br from-gray-300 to-gray-500 transition-transform',
+                'h-5 w-5 rounded-full border-2 bg-linear-to-br/srgb from-gray-300 to-gray-500 transition-transform',
                 editingColor === null ? 'scale-110 border-white' : 'border-transparent'
               )}
             />
@@ -173,7 +173,7 @@ export function FolderSidebarItem({
           <FolderGlyph folder={folder} />
           <FolderColorDot color={folder.color} />
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{folder.name}</span>
-          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
             {folder.item_count}
           </span>
         </button>

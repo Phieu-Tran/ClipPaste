@@ -182,7 +182,7 @@ function HighlightText({ text, query }: { text: string; query?: string }) {
     <>
       {parts.map((part, i) =>
         words.some((w) => part.toLowerCase() === w) ? (
-          <mark key={i} className="rounded-sm bg-yellow-400/30 text-foreground">
+          <mark key={i} className="rounded-xs bg-yellow-400/30 text-foreground">
             {part}
           </mark>
         ) : (
@@ -260,13 +260,13 @@ export const ClipCard = memo(function ClipCard({
   const renderedContent = useMemo(() => {
     if (clip.clip_type === 'image') {
       return (
-        <div className="flex h-full w-full select-none items-center justify-center rounded-md bg-black/20 p-1">
+        <div className="flex h-full w-full items-center justify-center rounded-md bg-black/20 p-1 select-none">
           {clip.thumbnail || clip.content ? (
             <ImageWithFallback
               clipId={clip.id}
               alt={t('clipCard.imageAlt')}
               fallbackLabel={t('clipCard.image')}
-              className="max-h-full max-w-full rounded object-contain shadow-md"
+              className="max-h-full max-w-full rounded-sm object-contain shadow-md"
             />
           ) : (
             <div className="flex flex-col items-center gap-1 text-muted-foreground/45">
@@ -299,11 +299,11 @@ export const ClipCard = memo(function ClipCard({
         <div className="flex h-full w-full flex-col gap-1.5">
           {domain && (
             <div className="flex items-center gap-1.5 rounded-md bg-blue-500/10 px-1.5 py-1">
-              <Link size={12} className="flex-shrink-0 text-blue-400" />
+              <Link size={12} className="shrink-0 text-blue-400" />
               <span className="truncate text-[13px] font-semibold text-blue-400">{domain}</span>
             </div>
           )}
-          <pre className="flex-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-snug text-foreground/85">
+          <pre className="flex-1 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap text-foreground/85">
             <HighlightText
               text={clip.content.substring(0, PREVIEW_CHAR_LIMIT)}
               query={searchQuery}
@@ -318,10 +318,10 @@ export const ClipCard = memo(function ClipCard({
       return (
         <div className="flex h-full w-full flex-col gap-1.5">
           <div className="flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-1.5 py-1">
-            <Mail size={12} className="flex-shrink-0 text-emerald-400" />
+            <Mail size={12} className="shrink-0 text-emerald-400" />
             <span className="text-[11px] font-semibold text-emerald-400">{t('subtype.email')}</span>
           </div>
-          <pre className="whitespace-pre-wrap break-all font-mono text-[13px] leading-snug text-foreground/85">
+          <pre className="font-mono text-[13px] leading-snug break-all whitespace-pre-wrap text-foreground/85">
             <HighlightText text={clip.content.trim()} query={searchQuery} />
           </pre>
         </div>
@@ -334,10 +334,10 @@ export const ClipCard = memo(function ClipCard({
       return (
         <div className="flex h-full w-full flex-col gap-1.5">
           <div className="flex items-center gap-1.5 rounded-md bg-amber-500/10 px-1.5 py-1">
-            <FolderOpen size={12} className="flex-shrink-0 text-amber-400" />
+            <FolderOpen size={12} className="shrink-0 text-amber-400" />
             <span className="text-[11px] font-semibold text-amber-400">{t('subtype.path')}</span>
           </div>
-          <pre className="whitespace-pre-wrap break-all font-mono text-[13px] leading-snug text-foreground/85">
+          <pre className="font-mono text-[13px] leading-snug break-all whitespace-pre-wrap text-foreground/85">
             <HighlightText text={content} query={searchQuery} />
           </pre>
         </div>
@@ -349,10 +349,10 @@ export const ClipCard = memo(function ClipCard({
       return (
         <div className="flex h-full w-full flex-col gap-1.5">
           <div className="flex items-center gap-1.5 rounded-md bg-cyan-500/10 px-1.5 py-1">
-            <Phone size={12} className="flex-shrink-0 text-cyan-400" />
+            <Phone size={12} className="shrink-0 text-cyan-400" />
             <span className="text-[11px] font-semibold text-cyan-400">{t('subtype.phone')}</span>
           </div>
-          <pre className="whitespace-pre-wrap break-all font-mono text-[13px] font-medium leading-snug text-foreground/85">
+          <pre className="font-mono text-[13px] leading-snug font-medium break-all whitespace-pre-wrap text-foreground/85">
             <HighlightText text={clip.content.trim()} query={searchQuery} />
           </pre>
         </div>
@@ -364,10 +364,10 @@ export const ClipCard = memo(function ClipCard({
       return (
         <div className="flex h-full w-full flex-col gap-1.5">
           <div className="flex items-center gap-1.5 rounded-md bg-sky-500/10 px-1.5 py-1">
-            <Network size={12} className="flex-shrink-0 text-sky-400" />
+            <Network size={12} className="shrink-0 text-sky-400" />
             <span className="text-[11px] font-semibold text-sky-400">{t('subtype.ip')}</span>
           </div>
-          <pre className="whitespace-pre-wrap break-all font-mono text-[13px] font-medium leading-snug text-foreground/85">
+          <pre className="font-mono text-[13px] leading-snug font-medium break-all whitespace-pre-wrap text-foreground/85">
             <HighlightText text={clip.content.trim()} query={searchQuery} />
           </pre>
         </div>
@@ -386,10 +386,10 @@ export const ClipCard = memo(function ClipCard({
       return (
         <div className="flex h-full w-full flex-col gap-1.5">
           <div className="flex items-center gap-1.5 rounded-md bg-orange-500/10 px-1.5 py-1">
-            <Braces size={12} className="flex-shrink-0 text-orange-400" />
+            <Braces size={12} className="shrink-0 text-orange-400" />
             <span className="text-[11px] font-semibold text-orange-400">{t('subtype.json')}</span>
           </div>
-          <pre className="flex-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-snug text-foreground/85">
+          <pre className="flex-1 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap text-foreground/85">
             <HighlightText text={formatted} query={searchQuery} />
           </pre>
         </div>
@@ -401,10 +401,10 @@ export const ClipCard = memo(function ClipCard({
       return (
         <div className="flex h-full w-full flex-col gap-1.5">
           <div className="flex items-center gap-1.5 rounded-md bg-violet-500/10 px-1.5 py-1">
-            <Code2 size={12} className="flex-shrink-0 text-violet-400" />
+            <Code2 size={12} className="shrink-0 text-violet-400" />
             <span className="text-[11px] font-semibold text-violet-400">{t('subtype.code')}</span>
           </div>
-          <pre className="flex-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-snug text-foreground/85">
+          <pre className="flex-1 font-mono text-[11px] leading-snug break-all whitespace-pre-wrap text-foreground/85">
             <HighlightText
               text={clip.content.substring(0, PREVIEW_CHAR_LIMIT)}
               query={searchQuery}
@@ -416,7 +416,7 @@ export const ClipCard = memo(function ClipCard({
 
     // Default text
     return (
-      <pre className="whitespace-pre-wrap break-all font-mono text-[13px] leading-tight text-foreground">
+      <pre className="font-mono text-[13px] leading-tight break-all whitespace-pre-wrap text-foreground">
         <span>
           <HighlightText text={clip.content.substring(0, PREVIEW_CHAR_LIMIT)} query={searchQuery} />
         </span>
@@ -431,21 +431,21 @@ export const ClipCard = memo(function ClipCard({
       hash = name.charCodeAt(i) + ((hash << 5) - hash);
     }
     const gradients = [
-      'bg-gradient-to-r from-red-500 to-rose-400',
-      'bg-gradient-to-r from-orange-500 to-amber-400',
-      'bg-gradient-to-r from-amber-500 to-yellow-400',
-      'bg-gradient-to-r from-green-500 to-emerald-400',
-      'bg-gradient-to-r from-emerald-500 to-teal-400',
-      'bg-gradient-to-r from-teal-500 to-cyan-400',
-      'bg-gradient-to-r from-cyan-500 to-sky-400',
-      'bg-gradient-to-r from-sky-500 to-blue-400',
-      'bg-gradient-to-r from-blue-500 to-indigo-400',
-      'bg-gradient-to-r from-indigo-500 to-violet-400',
-      'bg-gradient-to-r from-violet-500 to-purple-400',
-      'bg-gradient-to-r from-purple-500 to-fuchsia-400',
-      'bg-gradient-to-r from-fuchsia-500 to-pink-400',
-      'bg-gradient-to-r from-pink-500 to-rose-400',
-      'bg-gradient-to-r from-rose-500 to-red-400',
+      'bg-linear-to-r/srgb from-red-500 to-rose-400',
+      'bg-linear-to-r/srgb from-orange-500 to-amber-400',
+      'bg-linear-to-r/srgb from-amber-500 to-yellow-400',
+      'bg-linear-to-r/srgb from-green-500 to-emerald-400',
+      'bg-linear-to-r/srgb from-emerald-500 to-teal-400',
+      'bg-linear-to-r/srgb from-teal-500 to-cyan-400',
+      'bg-linear-to-r/srgb from-cyan-500 to-sky-400',
+      'bg-linear-to-r/srgb from-sky-500 to-blue-400',
+      'bg-linear-to-r/srgb from-blue-500 to-indigo-400',
+      'bg-linear-to-r/srgb from-indigo-500 to-violet-400',
+      'bg-linear-to-r/srgb from-violet-500 to-purple-400',
+      'bg-linear-to-r/srgb from-purple-500 to-fuchsia-400',
+      'bg-linear-to-r/srgb from-fuchsia-500 to-pink-400',
+      'bg-linear-to-r/srgb from-pink-500 to-rose-400',
+      'bg-linear-to-r/srgb from-rose-500 to-red-400',
     ];
     return gradients[Math.abs(hash) % gradients.length];
   };
@@ -460,7 +460,7 @@ export const ClipCard = memo(function ClipCard({
     return (
       <span
         className={clsx(
-          'flex items-center gap-0.5 rounded bg-black/15 px-1 py-0.5 text-[10px] font-bold uppercase tracking-wider',
+          'flex items-center gap-0.5 rounded-sm bg-black/15 px-1 py-0.5 text-[10px] font-bold tracking-wider uppercase',
           cfg.color
         )}
       >
@@ -509,7 +509,7 @@ export const ClipCard = memo(function ClipCard({
         width: TOTAL_COLUMN_WIDTH - LAYOUT.CARD_GAP,
         height: `calc(100% - ${LAYOUT.CARD_VERTICAL_PADDING * 2}px)`,
       }}
-      className="flex-shrink-0"
+      className="shrink-0"
     >
       <div
         ref={cardRef}
@@ -519,20 +519,20 @@ export const ClipCard = memo(function ClipCard({
         onDoubleClick={onPaste}
         onContextMenu={handleContextMenu}
         className={clsx(
-          'relative flex h-full w-full cursor-pointer select-none flex-col overflow-hidden rounded-xl border bg-card',
-          'duration-140 transform-gpu transition-[transform,border-color,box-shadow] ease-out active:scale-[0.995]',
+          'relative flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl border bg-card select-none',
+          'transform-gpu transition-[transform,translate,scale,border-color,box-shadow] duration-140 ease-out active:scale-[0.995]',
           showCopied && 'animate-copy-card-flash',
           isMultiSelected
-            ? 'z-10 scale-[1.018] border-blue-500/70 shadow-xl shadow-blue-500/15 ring-2 ring-blue-500/40'
+            ? 'z-10 scale-[1.018] border-blue-500/70 shadow-xl ring-2 shadow-blue-500/15 ring-blue-500/40'
             : isSelected
-              ? 'z-10 scale-[1.024] border-blue-500/80 shadow-xl shadow-blue-500/20 ring-2 ring-blue-500/35'
-              : 'border-white/[0.08] shadow-sm hover:z-10 hover:-translate-y-1 hover:scale-[1.018] hover:border-white/[0.18] hover:shadow-xl hover:shadow-black/20 dark:border-white/[0.08] dark:hover:border-white/[0.18]',
+              ? 'z-10 scale-[1.024] border-blue-500/80 shadow-xl ring-2 shadow-blue-500/20 ring-blue-500/35'
+              : 'border-white/8 shadow-xs hover:z-10 hover:-translate-y-1 hover:scale-[1.018] hover:border-white/18 hover:shadow-xl hover:shadow-black/20 dark:border-white/8 dark:hover:border-white/18',
           'group'
         )}
       >
         {/* Multi-select order badge */}
         {isMultiSelected && multiSelectIndex != null && (
-          <div className="absolute left-1.5 top-1.5 z-20 flex h-5 w-5 items-center justify-center rounded-full bg-blue-500 text-[10px] font-bold text-white shadow-md">
+          <div className="absolute top-1.5 left-1.5 z-20 flex h-5 w-5 items-center justify-center rounded-full bg-blue-500 text-[10px] font-bold text-white shadow-md">
             {multiSelectIndex + 1}
           </div>
         )}
@@ -541,12 +541,12 @@ export const ClipCard = memo(function ClipCard({
         <div
           className={clsx(
             headerColor,
-            'flex flex-shrink-0 items-center gap-1.5 border-b border-black/10 px-2.5 py-2 dark:border-black/20'
+            'flex shrink-0 items-center gap-1.5 border-b border-black/10 px-2.5 py-2 dark:border-black/20'
           )}
         >
           {displayIndex != null && (
             <span
-              className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded bg-black/20 px-1.5 text-[10px] font-black tabular-nums text-white/90 shadow-sm"
+              className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-sm bg-black/20 px-1.5 text-[10px] font-black text-white/90 tabular-nums shadow-xs"
               title={`Clip #${displayIndex}`}
             >
               #{displayIndex}
@@ -560,11 +560,11 @@ export const ClipCard = memo(function ClipCard({
               loading="lazy"
             />
           )}
-          <span className="flex-1 truncate text-[11px] font-bold uppercase tracking-wider text-foreground shadow-sm">
+          <span className="flex-1 truncate text-[11px] font-bold tracking-wider text-foreground uppercase shadow-xs">
             {title}
           </span>
           {clip.is_sensitive && (
-            <span className="flex items-center gap-0.5 rounded bg-red-500/20 px-1 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-400">
+            <span className="flex items-center gap-0.5 rounded-sm bg-red-500/20 px-1 py-0.5 text-[10px] font-bold tracking-wider text-red-400 uppercase">
               <ShieldAlert size={9} />
             </span>
           )}
@@ -599,7 +599,7 @@ export const ClipCard = memo(function ClipCard({
               if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
               copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
             }}
-            className="rounded-md p-1 opacity-0 transition-opacity duration-150 hover:bg-black/10 group-hover:opacity-100"
+            className="rounded-md p-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:bg-black/10"
             title={t('clipCard.copyToClipboard')}
           >
             {showCopied ? (
@@ -619,19 +619,19 @@ export const ClipCard = memo(function ClipCard({
           )}
         >
           {renderedContent}
-          <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-12 bg-gradient-to-t from-card/100 to-card/30" />
+          <div className="pointer-events-none absolute right-0 bottom-0 left-0 h-12 bg-linear-to-t/srgb from-card to-card/30" />
         </div>
 
         {/* Note banner — shown above footer when clip has a note */}
         {clip.note && (
           <div className="flex items-center gap-1 border-t border-border/20 bg-amber-500/5 px-2 py-0.5">
-            <StickyNote size={9} className="flex-shrink-0 text-amber-400/70" />
-            <span className="truncate text-[10px] italic text-amber-400/70">{clip.note}</span>
+            <StickyNote size={9} className="shrink-0 text-amber-400/70" />
+            <span className="truncate text-[10px] text-amber-400/70 italic">{clip.note}</span>
           </div>
         )}
 
         {/* Footer */}
-        <div className="flex items-center justify-between bg-gradient-to-t from-black/[0.04] to-transparent px-2.5 py-1 dark:from-black/[0.15]">
+        <div className="flex items-center justify-between bg-linear-to-t/srgb from-black/4 to-transparent px-2.5 py-1 dark:from-black/15">
           <span className="flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground/45">
             <span>
               {clip.clip_type === 'image'
@@ -644,10 +644,10 @@ export const ClipCard = memo(function ClipCard({
           <span className="flex items-center gap-2 text-[10px] text-muted-foreground/45">
             {folderName && (
               <span
-                className="flex items-center gap-0.5 rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-400"
+                className="flex items-center gap-0.5 rounded-sm bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-400"
                 title={t('clipCard.inFolder', { name: folderName })}
               >
-                <Folder size={9} className="flex-shrink-0" />
+                <Folder size={9} className="shrink-0" />
                 {folderName}
               </span>
             )}

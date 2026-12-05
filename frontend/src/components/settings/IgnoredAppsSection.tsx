@@ -211,7 +211,7 @@ export function IgnoredAppsSection({
                 <span className="font-mono text-xs">{app}</span>
                 <button
                   onClick={() => handleRemoveIgnoredApp(app)}
-                  className="text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                  className="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
                 >
                   <X size={14} />
                 </button>

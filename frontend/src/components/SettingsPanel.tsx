@@ -427,7 +427,7 @@ export function SettingsPanel({
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {/* Sidebar */}
-          <div className="w-48 flex-shrink-0 border-r border-border bg-card/50 p-2">
+          <div className="w-48 shrink-0 border-r border-border bg-card/50 p-2">
             <div className="flex flex-col gap-1">
               <button
                 onClick={() => setActiveTab('dashboard')}
@@ -565,7 +565,7 @@ export function SettingsPanel({
                       onClick={() =>
                         relaunch().catch((error) => toast.error(`Restart failed: ${error}`))
                       }
-                      className="btn btn-secondary flex-shrink-0 text-xs"
+                      className="btn btn-secondary shrink-0 text-xs"
                     >
                       Restart Now
                     </button>

@@ -49,14 +49,14 @@ function StatCard({
   detail?: string;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-card/60 p-3 shadow-sm shadow-black/5">
+    <div className="rounded-lg border border-border bg-card/60 p-3 shadow-xs shadow-black/5">
       <div className="flex items-start gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-white/10 bg-background/60 text-primary">
           <Icon size={16} />
         </div>
         <div className="min-w-0">
           <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
-          <div className="mt-0.5 truncate text-lg font-semibold leading-6">{value}</div>
+          <div className="mt-0.5 truncate text-lg leading-6 font-semibold">{value}</div>
           {detail && (
             <div className="mt-1 truncate text-[11px] text-muted-foreground">{detail}</div>
           )}
@@ -210,7 +210,7 @@ export function DiagnosticsTab() {
         </div>
         {diagnostics?.dev_helpers.length ? (
           <div className="overflow-hidden rounded-md border border-border">
-            <div className="grid grid-cols-[minmax(0,1fr)_72px_96px] gap-2 bg-background/40 px-3 py-2 text-[10px] font-medium uppercase text-muted-foreground">
+            <div className="grid grid-cols-[minmax(0,1fr)_72px_96px] gap-2 bg-background/40 px-3 py-2 text-[10px] font-medium text-muted-foreground uppercase">
               <span>{t('diagnostics.process')}</span>
               <span>{t('diagnostics.pid')}</span>
               <span className="text-right">{t('diagnostics.ram')}</span>
@@ -221,7 +221,7 @@ export function DiagnosticsTab() {
                 className="grid grid-cols-[minmax(0,1fr)_72px_96px] gap-2 border-t border-border/60 px-3 py-2 text-xs"
               >
                 <span className="truncate">{process.name}</span>
-                <span className="tabular-nums text-muted-foreground">{process.pid}</span>
+                <span className="text-muted-foreground tabular-nums">{process.pid}</span>
                 <span className="text-right tabular-nums">
                   {formatBytes(process.working_set_bytes)}
                 </span>
@@ -274,7 +274,7 @@ export function DiagnosticsTab() {
                   <span className="truncate font-medium text-rose-300">{entry.source}</span>
                   <span className="shrink-0 tabular-nums">{formatTime(entry.timestamp)}</span>
                 </div>
-                <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-foreground/80">
+                <pre className="max-h-24 overflow-auto font-mono text-[11px] leading-5 wrap-break-word whitespace-pre-wrap text-foreground/80">
                   {entry.message}
                   {entry.stack ? `\n${entry.stack}` : ''}
                 </pre>

@@ -207,7 +207,7 @@ export function ThemeMiniPreview({
               {themeOption.swatches.map((swatch) => (
                 <span
                   key={`${themeOption.id}-preview-${swatch}`}
-                  className="h-3 rounded-sm"
+                  className="h-3 rounded-xs"
                   style={{ backgroundColor: swatch }}
                 />
               ))}
@@ -216,11 +216,11 @@ export function ThemeMiniPreview({
         </span>
         <span className="space-y-1">
           <span
-            className={`${compact ? 'h-3' : 'h-5'} block rounded border`}
+            className={`${compact ? 'h-3' : 'h-5'} block rounded-sm border`}
             style={{ borderColor: `${primary}66`, backgroundColor: `${primary}22` }}
           />
           <span
-            className={`${compact ? 'h-3' : 'h-5'} block rounded border`}
+            className={`${compact ? 'h-3' : 'h-5'} block rounded-sm border`}
             style={{ borderColor: `${accent}55`, backgroundColor: `${accent}1f` }}
           />
         </span>

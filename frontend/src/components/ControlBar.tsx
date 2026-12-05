@@ -28,133 +28,133 @@ import { useTranslation } from 'react-i18next';
 
 const FOLDER_COLORS_LIGHT = [
   {
-    active: 'bg-red-600 text-white ring-2 ring-red-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-red-400 text-white hover:bg-red-500 hover:text-white drop-shadow-sm',
+    active: 'bg-red-600 text-white ring-2 ring-red-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-red-400 text-white hover:bg-red-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-orange-600 text-white ring-2 ring-orange-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-orange-400 text-white hover:bg-orange-500 hover:text-white drop-shadow-sm',
+    active: 'bg-orange-600 text-white ring-2 ring-orange-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-orange-400 text-white hover:bg-orange-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-amber-600 text-white ring-2 ring-amber-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-amber-400 text-white hover:bg-amber-500 hover:text-white drop-shadow-sm',
+    active: 'bg-amber-600 text-white ring-2 ring-amber-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-amber-400 text-white hover:bg-amber-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-green-600 text-white ring-2 ring-green-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-green-400 text-white hover:bg-green-500 hover:text-white drop-shadow-sm',
+    active: 'bg-green-600 text-white ring-2 ring-green-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-green-400 text-white hover:bg-green-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-emerald-600 text-white ring-2 ring-emerald-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-emerald-400 text-white hover:bg-emerald-500 hover:text-white drop-shadow-sm',
+    active: 'bg-emerald-600 text-white ring-2 ring-emerald-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-emerald-400 text-white hover:bg-emerald-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-teal-600 text-white ring-2 ring-teal-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-teal-400 text-white hover:bg-teal-500 hover:text-white drop-shadow-sm',
+    active: 'bg-teal-600 text-white ring-2 ring-teal-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-teal-400 text-white hover:bg-teal-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-cyan-600 text-white ring-2 ring-cyan-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-cyan-400 text-white hover:bg-cyan-500 hover:text-white drop-shadow-sm',
+    active: 'bg-cyan-600 text-white ring-2 ring-cyan-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-cyan-400 text-white hover:bg-cyan-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-sky-600 text-white ring-2 ring-sky-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-sky-400 text-white hover:bg-sky-500 hover:text-white drop-shadow-sm',
+    active: 'bg-sky-600 text-white ring-2 ring-sky-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-sky-400 text-white hover:bg-sky-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-blue-600 text-white ring-2 ring-blue-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-blue-400 text-white hover:bg-blue-500 hover:text-white drop-shadow-sm',
+    active: 'bg-blue-600 text-white ring-2 ring-blue-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-blue-400 text-white hover:bg-blue-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-indigo-600 text-white ring-2 ring-indigo-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-indigo-400 text-white hover:bg-indigo-500 hover:text-white drop-shadow-sm',
+    active: 'bg-indigo-600 text-white ring-2 ring-indigo-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-indigo-400 text-white hover:bg-indigo-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-violet-600 text-white ring-2 ring-violet-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-violet-400 text-white hover:bg-violet-500 hover:text-white drop-shadow-sm',
+    active: 'bg-violet-600 text-white ring-2 ring-violet-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-violet-400 text-white hover:bg-violet-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-purple-600 text-white ring-2 ring-purple-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-purple-400 text-white hover:bg-purple-500 hover:text-white drop-shadow-sm',
+    active: 'bg-purple-600 text-white ring-2 ring-purple-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-purple-400 text-white hover:bg-purple-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-fuchsia-600 text-white ring-2 ring-fuchsia-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-fuchsia-400 text-white hover:bg-fuchsia-500 hover:text-white drop-shadow-sm',
+    active: 'bg-fuchsia-600 text-white ring-2 ring-fuchsia-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-fuchsia-400 text-white hover:bg-fuchsia-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-pink-600 text-white ring-2 ring-pink-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-pink-400 text-white hover:bg-pink-500 hover:text-white drop-shadow-sm',
+    active: 'bg-pink-600 text-white ring-2 ring-pink-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-pink-400 text-white hover:bg-pink-500 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-rose-600 text-white ring-2 ring-rose-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-rose-400 text-white hover:bg-rose-500 hover:text-white drop-shadow-sm',
+    active: 'bg-rose-600 text-white ring-2 ring-rose-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-rose-400 text-white hover:bg-rose-500 hover:text-white drop-shadow-xs',
   },
 ];
 
 const FOLDER_COLORS_DARK = [
   {
-    active: 'bg-red-400/30 text-white ring-2 ring-red-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-red-400/20 text-white/90 hover:bg-red-400/30 hover:text-white drop-shadow-sm',
+    active: 'bg-red-400/30 text-white ring-2 ring-red-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-red-400/20 text-white/90 hover:bg-red-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-orange-400/30 text-white ring-2 ring-orange-500/50 font-bold drop-shadow-sm',
+    active: 'bg-orange-400/30 text-white ring-2 ring-orange-500/50 font-bold drop-shadow-xs',
     inactive:
-      'bg-orange-400/20 text-white/90 hover:bg-orange-400/30 hover:text-white drop-shadow-sm',
+      'bg-orange-400/20 text-white/90 hover:bg-orange-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-amber-400/30 text-white ring-2 ring-amber-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-amber-400/20 text-white/90 hover:bg-amber-400/30 hover:text-white drop-shadow-sm',
+    active: 'bg-amber-400/30 text-white ring-2 ring-amber-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-amber-400/20 text-white/90 hover:bg-amber-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-green-400/30 text-white ring-2 ring-green-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-green-400/20 text-white/90 hover:bg-green-400/30 hover:text-white drop-shadow-sm',
+    active: 'bg-green-400/30 text-white ring-2 ring-green-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-green-400/20 text-white/90 hover:bg-green-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-emerald-400/30 text-white ring-2 ring-emerald-500/50 font-bold drop-shadow-sm',
+    active: 'bg-emerald-400/30 text-white ring-2 ring-emerald-500/50 font-bold drop-shadow-xs',
     inactive:
-      'bg-emerald-400/20 text-white/90 hover:bg-emerald-400/30 hover:text-white drop-shadow-sm',
+      'bg-emerald-400/20 text-white/90 hover:bg-emerald-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-teal-400/30 text-white ring-2 ring-teal-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-teal-400/20 text-white/90 hover:bg-teal-400/30 hover:text-white drop-shadow-sm',
+    active: 'bg-teal-400/30 text-white ring-2 ring-teal-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-teal-400/20 text-white/90 hover:bg-teal-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-cyan-400/30 text-white ring-2 ring-cyan-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-cyan-400/20 text-white/90 hover:bg-cyan-400/30 hover:text-white drop-shadow-sm',
+    active: 'bg-cyan-400/30 text-white ring-2 ring-cyan-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-cyan-400/20 text-white/90 hover:bg-cyan-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-sky-400/30 text-white ring-2 ring-sky-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-sky-400/20 text-white/90 hover:bg-sky-400/30 hover:text-white drop-shadow-sm',
+    active: 'bg-sky-400/30 text-white ring-2 ring-sky-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-sky-400/20 text-white/90 hover:bg-sky-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-blue-400/30 text-white ring-2 ring-blue-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-blue-400/20 text-white/90 hover:bg-blue-400/30 hover:text-white drop-shadow-sm',
+    active: 'bg-blue-400/30 text-white ring-2 ring-blue-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-blue-400/20 text-white/90 hover:bg-blue-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-indigo-400/30 text-white ring-2 ring-indigo-500/50 font-bold drop-shadow-sm',
+    active: 'bg-indigo-400/30 text-white ring-2 ring-indigo-500/50 font-bold drop-shadow-xs',
     inactive:
-      'bg-indigo-400/20 text-white/90 hover:bg-indigo-400/30 hover:text-white drop-shadow-sm',
+      'bg-indigo-400/20 text-white/90 hover:bg-indigo-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-violet-400/30 text-white ring-2 ring-violet-500/50 font-bold drop-shadow-sm',
+    active: 'bg-violet-400/30 text-white ring-2 ring-violet-500/50 font-bold drop-shadow-xs',
     inactive:
-      'bg-violet-400/20 text-white/90 hover:bg-violet-400/30 hover:text-white drop-shadow-sm',
+      'bg-violet-400/20 text-white/90 hover:bg-violet-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-purple-400/30 text-white ring-2 ring-purple-500/50 font-bold drop-shadow-sm',
+    active: 'bg-purple-400/30 text-white ring-2 ring-purple-500/50 font-bold drop-shadow-xs',
     inactive:
-      'bg-purple-400/20 text-white/90 hover:bg-purple-400/30 hover:text-white drop-shadow-sm',
+      'bg-purple-400/20 text-white/90 hover:bg-purple-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-fuchsia-400/30 text-white ring-2 ring-fuchsia-500/50 font-bold drop-shadow-sm',
+    active: 'bg-fuchsia-400/30 text-white ring-2 ring-fuchsia-500/50 font-bold drop-shadow-xs',
     inactive:
-      'bg-fuchsia-400/20 text-white/90 hover:bg-fuchsia-400/30 hover:text-white drop-shadow-sm',
+      'bg-fuchsia-400/20 text-white/90 hover:bg-fuchsia-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-pink-400/30 text-white ring-2 ring-pink-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-pink-400/20 text-white/90 hover:bg-pink-400/30 hover:text-white drop-shadow-sm',
+    active: 'bg-pink-400/30 text-white ring-2 ring-pink-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-pink-400/20 text-white/90 hover:bg-pink-400/30 hover:text-white drop-shadow-xs',
   },
   {
-    active: 'bg-rose-400/30 text-white ring-2 ring-rose-500/50 font-bold drop-shadow-sm',
-    inactive: 'bg-rose-400/20 text-white/90 hover:bg-rose-400/30 hover:text-white drop-shadow-sm',
+    active: 'bg-rose-400/30 text-white ring-2 ring-rose-500/50 font-bold drop-shadow-xs',
+    inactive: 'bg-rose-400/20 text-white/90 hover:bg-rose-400/30 hover:text-white drop-shadow-xs',
   },
 ];
 
@@ -467,7 +467,7 @@ export const ControlBar = React.forwardRef<HTMLInputElement, ControlBarProps>(fu
   const showResultCount = resultCount !== undefined && (hasSearchQuery || activeFilter);
 
   return (
-    <div className="drag-area relative z-[70] flex min-h-[52px] items-center gap-3 overflow-visible border-b border-border/50 bg-gradient-to-r from-background/95 via-background/90 to-background/95 px-6 py-2 backdrop-blur-sm">
+    <div className="drag-area relative z-70 flex min-h-[52px] items-center gap-3 overflow-visible border-b border-border/50 bg-linear-to-r/srgb from-background/95 via-background/90 to-background/95 px-6 py-2 backdrop-blur-xs">
       {/* Search Toggle / Input */}
       <div
         className={clsx(
@@ -485,7 +485,7 @@ export const ControlBar = React.forwardRef<HTMLInputElement, ControlBarProps>(fu
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={t('controlBar.searchPlaceholder')}
-              className="flex-1 border-none bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              className="flex-1 border-none bg-transparent text-sm text-foreground outline-hidden placeholder:text-muted-foreground"
             />
             <button
               onClick={onSearchClick}
@@ -515,7 +515,7 @@ export const ControlBar = React.forwardRef<HTMLInputElement, ControlBarProps>(fu
             {/* Sliding highlight behind the active pill */}
             <span
               aria-hidden
-              className="transition-spring pointer-events-none absolute top-1/2 h-6 -translate-y-1/2 rounded-full bg-primary shadow-sm transition-[transform,width,opacity] duration-300"
+              className="transition-spring pointer-events-none absolute top-1/2 h-6 rounded-full bg-primary shadow-xs transition-[transform,width,opacity] duration-300"
               style={{
                 width: pillHighlight.width,
                 transform: `translate(${pillHighlight.left}px, -50%)`,
@@ -594,29 +594,29 @@ export const ControlBar = React.forwardRef<HTMLInputElement, ControlBarProps>(fu
           if (cat.id === null) {
             if (theme === 'light') {
               colorClass = isActive
-                ? 'bg-slate-600 text-white ring-1 ring-slate-500/50 font-bold shadow-sm'
-                : 'bg-slate-400 text-white hover:bg-slate-500 hover:text-white shadow-sm';
+                ? 'bg-slate-600 text-white ring-1 ring-slate-500/50 font-bold shadow-xs'
+                : 'bg-slate-400 text-white hover:bg-slate-500 hover:text-white shadow-xs';
             } else {
               colorClass = isActive
-                ? 'bg-indigo-500/20 text-white ring-1 ring-indigo-500/50 font-bold shadow-sm'
-                : 'bg-indigo-500/10 text-white/80 hover:bg-indigo-500/20 hover:text-white shadow-sm';
+                ? 'bg-indigo-500/20 text-white ring-1 ring-indigo-500/50 font-bold shadow-xs'
+                : 'bg-indigo-500/10 text-white/80 hover:bg-indigo-500/20 hover:text-white shadow-xs';
             }
           } else if (cat.id === '__frequent__') {
             colorClass = isActive
               ? theme === 'light'
-                ? 'bg-orange-600 text-white ring-2 ring-orange-500/50 font-bold drop-shadow-sm'
-                : 'bg-orange-400/30 text-white ring-2 ring-orange-500/50 font-bold drop-shadow-sm'
+                ? 'bg-orange-600 text-white ring-2 ring-orange-500/50 font-bold drop-shadow-xs'
+                : 'bg-orange-400/30 text-white ring-2 ring-orange-500/50 font-bold drop-shadow-xs'
               : theme === 'light'
-                ? 'bg-orange-400 text-white hover:bg-orange-500 hover:text-white drop-shadow-sm'
-                : 'bg-orange-400/10 text-white/80 hover:bg-orange-400/20 hover:text-white drop-shadow-sm';
+                ? 'bg-orange-400 text-white hover:bg-orange-500 hover:text-white drop-shadow-xs'
+                : 'bg-orange-400/10 text-white/80 hover:bg-orange-400/20 hover:text-white drop-shadow-xs';
           } else if (cat.id === '__smart__') {
             colorClass = isActive
               ? theme === 'light'
-                ? 'bg-violet-600 text-white ring-2 ring-violet-500/50 font-bold drop-shadow-sm'
-                : 'bg-violet-400/30 text-white ring-2 ring-violet-500/50 font-bold drop-shadow-sm'
+                ? 'bg-violet-600 text-white ring-2 ring-violet-500/50 font-bold drop-shadow-xs'
+                : 'bg-violet-400/30 text-white ring-2 ring-violet-500/50 font-bold drop-shadow-xs'
               : theme === 'light'
-                ? 'bg-violet-400 text-white hover:bg-violet-500 hover:text-white drop-shadow-sm'
-                : 'bg-violet-400/10 text-white/80 hover:bg-violet-400/20 hover:text-white drop-shadow-sm';
+                ? 'bg-violet-400 text-white hover:bg-violet-500 hover:text-white drop-shadow-xs'
+                : 'bg-violet-400/10 text-white/80 hover:bg-violet-400/20 hover:text-white drop-shadow-xs';
           } else {
             const style = getFolderColor(cat.name, cat.color);
             colorClass = isActive ? style.active : style.inactive;
@@ -674,11 +674,11 @@ export const ControlBar = React.forwardRef<HTMLInputElement, ControlBarProps>(fu
                 cursor: cat.id ? (folderDragId === cat.id ? 'grabbing' : 'grab') : 'pointer',
               }}
               className={clsx(
-                'whitespace-nowrap rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all duration-200',
+                'rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition-all duration-200',
                 colorClass,
                 isDragging &&
                   cat.id === dragTargetFolderId &&
-                  'animate-folder-accept z-10 bg-accent shadow-lg shadow-primary/30 ring-2 ring-primary',
+                  'animate-folder-accept z-10 bg-accent shadow-lg ring-2 shadow-primary/30 ring-primary',
                 folderDragId === cat.id && 'scale-90 opacity-30',
                 // Drop target: highlight with indicator line on the side where item will be inserted
                 folderDropTargetId === cat.id &&
@@ -738,7 +738,7 @@ export const ControlBar = React.forwardRef<HTMLInputElement, ControlBarProps>(fu
           return (
             <div
               className={clsx(
-                'pointer-events-none fixed z-[9999] rounded-lg px-3.5 py-1.5 text-sm font-bold shadow-2xl',
+                'pointer-events-none fixed z-9999 rounded-lg px-3.5 py-1.5 text-sm font-bold shadow-2xl',
                 colorClass,
                 'scale-105 opacity-90'
               )}
@@ -759,7 +759,7 @@ export const ControlBar = React.forwardRef<HTMLInputElement, ControlBarProps>(fu
 
       {/* Actions */}
       <div
-        className="no-drag flex flex-shrink-0 items-center gap-2"
+        className="no-drag flex shrink-0 items-center gap-2"
         onDoubleClick={(e) => e.stopPropagation()}
       >
         {onToggleScratchpad && (
@@ -784,7 +784,7 @@ export const ControlBar = React.forwardRef<HTMLInputElement, ControlBarProps>(fu
             <StickyNote size={18} />
             <span
               className={clsx(
-                'absolute right-1 top-1 h-1.5 w-1.5 rounded-full transition-colors',
+                'absolute top-1 right-1 h-1.5 w-1.5 rounded-full transition-colors',
                 scratchpadFeedback === 'off'
                   ? 'bg-red-400'
                   : isScratchpadVisible

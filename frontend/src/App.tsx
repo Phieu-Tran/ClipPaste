@@ -491,7 +491,7 @@ function App() {
           {isIncognito && (
             <div
               aria-hidden
-              className="animate-incognito-glow pointer-events-none absolute inset-0 z-[80]"
+              className="animate-incognito-glow pointer-events-none absolute inset-0 z-80"
             />
           )}
           {contextMenu &&
@@ -659,7 +659,7 @@ function App() {
           />
 
           <main
-            className="no-scrollbar relative flex-1 bg-gradient-to-b from-transparent via-black/[0.02] to-black/[0.05] dark:via-black/[0.08] dark:to-black/[0.15]"
+            className="no-scrollbar relative flex-1 bg-linear-to-b/srgb from-transparent via-black/2 to-black/5 dark:via-black/8 dark:to-black/15"
             onMouseEnter={isPreviewing ? handlePreviewListEnter : undefined}
             onMouseLeave={isPreviewing ? handlePreviewListLeave : undefined}
           >

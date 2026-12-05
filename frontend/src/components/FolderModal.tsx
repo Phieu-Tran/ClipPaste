@@ -47,7 +47,6 @@ import {
   Wifi,
   Router,
   GitBranch,
-  Github,
   Package,
   Workflow,
   Gauge,
@@ -61,8 +60,26 @@ import {
   AppWindow,
   RefreshCw,
   Blocks,
+  createLucideIcon,
   type LucideIcon,
 } from 'lucide-react';
+
+// lucide-react 1.x dropped brand icons. Folders saved with the `github` icon
+// still need one, so keep the outline lucide shipped up to 0.x.
+const Github = createLucideIcon({
+  name: 'github',
+  size: 24,
+  node: [
+    [
+      'path',
+      {
+        d: 'M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4',
+        key: 'tonef',
+      },
+    ],
+    ['path', { d: 'M9 18c-4.51 2-5-2-7-2', key: '9comsn' }],
+  ],
+});
 
 export const FOLDER_ICON_OPTIONS: { key: string; Icon: LucideIcon; color?: string }[] = [
   // General
@@ -196,7 +213,7 @@ export function FolderModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] overflow-y-auto bg-black/50 p-4">
+    <div className="fixed inset-0 z-9999 overflow-y-auto bg-black/50 p-4">
       <div className="mx-auto w-80 rounded-xl border border-border bg-card p-4 shadow-2xl">
         <h3 className="mb-2 text-sm font-semibold text-foreground">
           {mode === 'create' ? t('folderModal.createTitle') : t('folderModal.renameTitle')}
@@ -256,7 +273,7 @@ export function FolderModal({
               onClick={() => setSelectedColor(null)}
               title={t('folderModal.autoColor')}
               className={clsx(
-                'h-5 w-5 rounded-full border-2 bg-gradient-to-br from-gray-300 to-gray-500 transition-all',
+                'h-5 w-5 rounded-full border-2 bg-linear-to-br/srgb from-gray-300 to-gray-500 transition-all',
                 selectedColor === null ? 'scale-125 border-white' : 'border-transparent'
               )}
             />

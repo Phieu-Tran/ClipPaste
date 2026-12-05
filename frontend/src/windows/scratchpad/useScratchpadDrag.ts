@@ -17,7 +17,7 @@ export function useScratchpadDrag({
   setPinned: (v: boolean) => void;
   mode: ViewMode;
   setMode: (m: ViewMode) => void;
-  panelRef: React.RefObject<HTMLDivElement>;
+  panelRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);

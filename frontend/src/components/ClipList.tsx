@@ -340,17 +340,19 @@ export function ClipList({
             )}
             <div className="mt-4 flex flex-col gap-1.5 text-xs text-gray-500/70">
               <span>
-                <kbd className="rounded bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd>{' '}
+                <kbd className="rounded-sm bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">
+                  Enter
+                </kbd>{' '}
                 {t('clipList.toPaste')} ·{' '}
-                <kbd className="rounded bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">↑↓</kbd>{' '}
+                <kbd className="rounded-sm bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">↑↓</kbd>{' '}
                 {t('clipList.navigate')}
               </span>
               <span>
-                <kbd className="rounded bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">E</kbd>{' '}
+                <kbd className="rounded-sm bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">E</kbd>{' '}
                 {t('clipList.edit')} ·{' '}
-                <kbd className="rounded bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">P</kbd>{' '}
+                <kbd className="rounded-sm bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">P</kbd>{' '}
                 {t('clipList.pin')}·{' '}
-                <kbd className="rounded bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">
+                <kbd className="rounded-sm bg-muted/40 px-1.5 py-0.5 font-mono text-[10px]">
                   Ctrl+Del
                 </kbd>{' '}
                 {t('clipList.delete')}

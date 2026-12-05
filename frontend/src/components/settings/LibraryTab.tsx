@@ -299,7 +299,7 @@ function ImagePreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -342,7 +342,7 @@ function ImagePreviewModal({
             >
               <ZoomOut size={15} />
             </button>
-            <span className="min-w-[46px] text-center text-xs tabular-nums text-muted-foreground">
+            <span className="min-w-[46px] text-center text-xs text-muted-foreground tabular-nums">
               {Math.round(zoom * 100)}%
             </span>
             <button
@@ -405,7 +405,7 @@ function ImagePreviewModal({
               alt=""
               draggable={false}
               className={clsx(
-                'max-h-full max-w-full select-none object-contain transition-transform duration-75',
+                'max-h-full max-w-full object-contain transition-transform duration-75 select-none',
                 zoom > 1 ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
               )}
               style={{
@@ -440,7 +440,7 @@ function StatTile({
   accentClass: string;
 }) {
   return (
-    <div className="relative overflow-hidden rounded-lg border border-border bg-card/60 p-3 shadow-sm shadow-black/5">
+    <div className="relative overflow-hidden rounded-lg border border-border bg-card/60 p-3 shadow-xs shadow-black/5">
       <div className={clsx('absolute inset-y-0 left-0 w-1', accentClass)} />
       <div className="flex items-center gap-3">
         <div
@@ -453,7 +453,7 @@ function StatTile({
         </div>
         <div className="min-w-0">
           <div className="truncate text-[11px] font-medium text-muted-foreground">{label}</div>
-          <div className="truncate text-lg font-semibold leading-6">{value}</div>
+          <div className="truncate text-lg leading-6 font-semibold">{value}</div>
         </div>
       </div>
     </div>
@@ -771,15 +771,15 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
         />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card/50 shadow-sm shadow-black/5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card/50 shadow-xs shadow-black/5">
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background/20 p-3">
           <div className="flex h-9 rounded-md border border-border bg-background/60 p-0.5">
             <button
               onClick={() => setMode('clips')}
               className={clsx(
-                'flex items-center gap-1.5 rounded px-3 text-xs font-medium transition-colors',
+                'flex items-center gap-1.5 rounded-sm px-3 text-xs font-medium transition-colors',
                 mode === 'clips'
-                  ? 'bg-accent text-foreground shadow-sm'
+                  ? 'bg-accent text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
@@ -789,9 +789,9 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
             <button
               onClick={() => setMode('images')}
               className={clsx(
-                'flex items-center gap-1.5 rounded px-3 text-xs font-medium transition-colors',
+                'flex items-center gap-1.5 rounded-sm px-3 text-xs font-medium transition-colors',
                 mode === 'images'
-                  ? 'bg-accent text-foreground shadow-sm'
+                  ? 'bg-accent text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
@@ -803,18 +803,18 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
           <div className="relative min-w-[220px] flex-1">
             <Search
               size={14}
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
             />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t('library.search')}
-              className="h-9 w-full rounded-md border border-border bg-background/70 pl-8 pr-8 text-sm outline-none transition-colors focus:border-primary/60 focus:ring-2 focus:ring-ring"
+              className="h-9 w-full rounded-md border border-border bg-background/70 pr-8 pl-8 text-sm outline-hidden transition-colors focus:border-primary/60 focus:ring-2 focus:ring-ring"
             />
             {query && (
               <button
                 onClick={() => setQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                 title={t('clipList.clearSearch')}
               >
                 <X size={13} />
@@ -951,7 +951,7 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
         <div
           className={clsx(
             'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 transition-colors',
-            selectedCount > 0 ? 'bg-primary/[0.08]' : 'bg-background/20'
+            selectedCount > 0 ? 'bg-primary/8' : 'bg-background/20'
           )}
         >
           <div className="flex items-center gap-2">
@@ -1041,7 +1041,7 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
                       key={virtualRow.key}
                       ref={imageVirtualizer.measureElement}
                       data-index={virtualRow.index}
-                      className="absolute left-0 top-0 grid w-full gap-3"
+                      className="absolute top-0 left-0 grid w-full gap-3"
                       style={{
                         gridTemplateColumns: `repeat(${imageGridColumns}, minmax(0, 1fr))`,
                         transform: `translateY(${virtualRow.start}px)`,
@@ -1060,14 +1060,14 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
                             className={clsx(
                               'group relative overflow-hidden rounded-lg border bg-background/45 transition-colors',
                               checked
-                                ? 'border-primary/60 bg-primary/[0.06]'
+                                ? 'border-primary/60 bg-primary/6'
                                 : 'border-border hover:border-cyan-400/40 hover:bg-accent/20'
                             )}
                           >
                             <button
                               onClick={() => toggleSelection(clip.id)}
                               className={clsx(
-                                'absolute left-2 top-2 z-10 flex h-5 w-5 items-center justify-center rounded border shadow-sm',
+                                'absolute top-2 left-2 z-10 flex h-5 w-5 items-center justify-center rounded-sm border shadow-xs',
                                 checked
                                   ? 'border-primary bg-primary text-primary-foreground'
                                   : 'border-white/30 bg-background/80 text-transparent hover:text-foreground'
@@ -1077,7 +1077,7 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
                               <Check size={12} />
                             </button>
                             <span
-                              className="absolute left-8 top-2 z-10 rounded bg-background/85 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground shadow-sm"
+                              className="absolute top-2 left-8 z-10 rounded-sm bg-background/85 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums shadow-xs"
                               title={t('clipCard.ariaIndex', { index: displayIndex })}
                             >
                               #{displayIndex}
@@ -1090,24 +1090,24 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
                                 className="h-28 w-full rounded-none border-0"
                                 iconSize={22}
                               />
-                              <div className="absolute right-2 top-2 z-10 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                              <div className="absolute top-2 right-2 z-10 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                                 <button
                                   onClick={() => handleTogglePin(clip)}
-                                  className="rounded bg-background/85 p-1 text-muted-foreground shadow-sm hover:text-foreground"
+                                  className="rounded-sm bg-background/85 p-1 text-muted-foreground shadow-xs hover:text-foreground"
                                   title={t(clip.is_pinned ? 'common.unpin' : 'common.pin')}
                                 >
                                   {clip.is_pinned ? <PinOff size={12} /> : <Pin size={12} />}
                                 </button>
                                 <button
                                   onClick={() => handleCopy(clip)}
-                                  className="rounded bg-background/85 p-1 text-muted-foreground shadow-sm hover:text-foreground"
+                                  className="rounded-sm bg-background/85 p-1 text-muted-foreground shadow-xs hover:text-foreground"
                                   title={t('scratchpad.copy')}
                                 >
                                   <Copy size={12} />
                                 </button>
                                 <button
                                   onClick={() => handleDelete([clip.id])}
-                                  className="rounded bg-background/85 p-1 text-muted-foreground shadow-sm hover:text-destructive"
+                                  className="rounded-sm bg-background/85 p-1 text-muted-foreground shadow-xs hover:text-destructive"
                                   title={t('common.delete')}
                                 >
                                   <Trash2 size={12} />
@@ -1163,7 +1163,7 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
           ) : (
             <div className="flex h-full min-h-0 flex-col overflow-x-auto">
               <div className="flex min-h-0 min-w-[780px] flex-1 flex-col">
-                <div className="grid shrink-0 grid-cols-[24px_42px_58px_minmax(220px,1fr)_88px_120px_88px] gap-3 border-b border-border bg-background/30 px-3 py-2 text-[10px] font-medium uppercase text-muted-foreground">
+                <div className="grid shrink-0 grid-cols-[24px_42px_58px_minmax(220px,1fr)_88px_120px_88px] gap-3 border-b border-border bg-background/30 px-3 py-2 text-[10px] font-medium text-muted-foreground uppercase">
                   <span />
                   <span>#</span>
                   <span>{t('library.colType')}</span>
@@ -1195,7 +1195,7 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
                           ref={listVirtualizer.measureElement}
                           data-index={virtualRow.index}
                           className={clsx(
-                            'group absolute left-0 top-0 grid w-full grid-cols-[24px_42px_58px_minmax(220px,1fr)_88px_120px_88px] items-center gap-3 border-b border-l-2 border-border/50 border-l-transparent px-3 py-2.5 transition-colors hover:bg-accent/30',
+                            'group absolute top-0 left-0 grid w-full grid-cols-[24px_42px_58px_minmax(220px,1fr)_88px_120px_88px] items-center gap-3 border-b border-l-2 border-border/50 border-l-transparent px-3 py-2.5 transition-colors hover:bg-accent/30',
                             checked && 'border-l-primary bg-primary/[0.07]'
                           )}
                           style={{ transform: `translateY(${virtualRow.start}px)` }}
@@ -1203,7 +1203,7 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
                           <button
                             onClick={() => toggleSelection(clip.id)}
                             className={clsx(
-                              'flex h-4 w-4 items-center justify-center rounded border',
+                              'flex h-4 w-4 items-center justify-center rounded-sm border',
                               checked
                                 ? 'border-primary bg-primary text-primary-foreground'
                                 : 'border-border text-transparent hover:border-primary/60'
@@ -1213,7 +1213,7 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
                             <Check size={11} />
                           </button>
                           <span
-                            className="text-xs font-semibold tabular-nums text-muted-foreground/70"
+                            className="text-xs font-semibold text-muted-foreground/70 tabular-nums"
                             title={t('clipCard.ariaIndex', { index: virtualRow.index + 1 })}
                           >
                             #{virtualRow.index + 1}
@@ -1256,24 +1256,24 @@ export function LibraryTab({ folders, onDataChanged, requestConfirm }: LibraryTa
                             <span className="truncate">{folderName}</span>
                           </div>
 
-                          <div className="flex items-center justify-end gap-0.5 opacity-40 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                          <div className="flex items-center justify-end gap-0.5 opacity-40 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                             <button
                               onClick={() => handleTogglePin(clip)}
-                              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                              className="rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                               title={t(clip.is_pinned ? 'common.unpin' : 'common.pin')}
                             >
                               {clip.is_pinned ? <PinOff size={13} /> : <Pin size={13} />}
                             </button>
                             <button
                               onClick={() => handleCopy(clip)}
-                              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                              className="rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                               title={t('scratchpad.copy')}
                             >
                               <Copy size={13} />
                             </button>
                             <button
                               onClick={() => handleDelete([clip.id])}
-                              className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                              className="rounded-sm p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                               title={t('common.delete')}
                             >
                               <Trash2 size={13} />

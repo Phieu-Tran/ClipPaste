@@ -642,14 +642,14 @@ export function ScratchpadWindow() {
       onDrop={handleDrop}
     >
       {/* Header */}
-      <div className="border-b border-white/[0.06] px-3 py-2.5">
+      <div className="border-b border-white/6 px-3 py-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <StickyNote size={14} className="text-amber-400 drop-shadow-sm" />
+            <StickyNote size={14} className="text-amber-400 drop-shadow-xs" />
             <span className="text-xs font-bold tracking-wide text-foreground/90">
               {t('scratchpad.title')}
             </span>
-            <span className="rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground/80">
+            <span className="rounded-full bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground/80">
               {scratchpads.length}
             </span>
           </div>
@@ -663,7 +663,7 @@ export function ScratchpadWindow() {
                 'rounded-md p-1.5 transition-all',
                 sortMode !== 'manual'
                   ? 'bg-primary/20 text-primary'
-                  : 'text-muted-foreground/50 hover:bg-white/[0.08] hover:text-foreground/80'
+                  : 'text-muted-foreground/50 hover:bg-white/8 hover:text-foreground/80'
               )}
               title={t('scratchpad.sortBy', { mode: sortMode })}
             >
@@ -672,7 +672,7 @@ export function ScratchpadWindow() {
             {showSortMenu && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute right-24 top-7 z-30 w-28 overflow-hidden rounded-md border border-border/30 bg-background/95 py-1 text-xs shadow-xl backdrop-blur-md"
+                className="absolute top-7 right-24 z-30 w-28 overflow-hidden rounded-md border border-border/30 bg-background/95 py-1 text-xs shadow-xl backdrop-blur-md"
               >
                 {(['manual', 'alpha', 'recent'] as SortMode[]).map((m) => (
                   <button
@@ -685,7 +685,7 @@ export function ScratchpadWindow() {
                       'block w-full px-3 py-1.5 text-left capitalize transition-colors',
                       sortMode === m
                         ? 'bg-primary/15 text-primary'
-                        : 'text-foreground/80 hover:bg-white/[0.08]'
+                        : 'text-foreground/80 hover:bg-white/8'
                     )}
                   >
                     {m === 'alpha'
@@ -706,7 +706,7 @@ export function ScratchpadWindow() {
                 'rounded-md p-1.5 transition-all',
                 pinned
                   ? 'bg-amber-400/15 text-amber-400'
-                  : 'text-muted-foreground/50 hover:bg-white/[0.08] hover:text-foreground/80'
+                  : 'text-muted-foreground/50 hover:bg-white/8 hover:text-foreground/80'
               )}
               title={t(pinned ? 'common.unpin' : 'scratchpad.pinOpen')}
             >
@@ -748,7 +748,7 @@ export function ScratchpadWindow() {
               'flex h-4 w-4 items-center justify-center rounded-full border',
               !colorFilter
                 ? 'border-foreground/50 bg-white/10'
-                : 'border-transparent text-muted-foreground/50 hover:bg-white/[0.08]'
+                : 'border-transparent text-muted-foreground/50 hover:bg-white/8'
             )}
             title={t('scratchpad.allColors')}
           >
@@ -776,14 +776,14 @@ export function ScratchpadWindow() {
 
       {/* Search */}
       <div className="px-3 py-1.5">
-        <div className="flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 py-1.5 ring-1 ring-white/[0.06] transition-all focus-within:ring-primary/30">
+        <div className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1.5 ring-1 ring-white/6 transition-all focus-within:ring-primary/30">
           <Search size={12} className="text-muted-foreground/50" />
           <input
             ref={searchRef}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('scratchpad.searchPlaceholder')}
-            className="flex-1 border-none bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/40"
+            className="flex-1 border-none bg-transparent text-xs text-foreground outline-hidden placeholder:text-muted-foreground/40"
           />
           {searchQuery && (
             <button
@@ -800,7 +800,7 @@ export function ScratchpadWindow() {
       <div className="no-scrollbar flex-1 overflow-y-auto px-2.5 pb-2">
         {filtered.length === 0 && !isDragOver && (
           <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-            <div className="rounded-2xl bg-white/[0.05] p-4">
+            <div className="rounded-2xl bg-white/5 p-4">
               <StickyNote size={24} className="text-muted-foreground/40" />
             </div>
             <p className="text-xs text-muted-foreground/60">
@@ -809,7 +809,7 @@ export function ScratchpadWindow() {
           </div>
         )}
         {isDragOver && filtered.length === 0 && (
-          <div className="m-2 flex items-center justify-center rounded-xl border-2 border-dashed border-primary/30 bg-primary/[0.05] p-10">
+          <div className="m-2 flex items-center justify-center rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 p-10">
             <span className="text-xs font-medium text-primary/60">
               {t('scratchpad.dropClipHere')}
             </span>
@@ -842,7 +842,7 @@ export function ScratchpadWindow() {
         })}
 
         {isDragOver && filtered.length > 0 && (
-          <div className="mt-1 flex items-center justify-center rounded-xl border-2 border-dashed border-primary/20 bg-primary/[0.03] p-4">
+          <div className="mt-1 flex items-center justify-center rounded-xl border-2 border-dashed border-primary/20 bg-primary/3 p-4">
             <span className="text-[11px] font-medium text-primary/50">
               {t('scratchpad.dropToAdd')}
             </span>

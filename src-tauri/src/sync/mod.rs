@@ -9,7 +9,6 @@ use crate::database::Database;
 use drive::DriveClient;
 use error::SyncError;
 use models::{SyncRunReport, SyncSettings, SyncState, SyncStatus};
-use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -18,11 +17,26 @@ use std::sync::Arc;
 static IS_SYNCING: AtomicBool = AtomicBool::new(false);
 
 /// Cached encryption key (derived from passphrase, held in memory for the session).
-static ENCRYPTION_KEY: Lazy<Mutex<Option<[u8; 32]>>> = Lazy::new(|| Mutex::new(None));
+static ENCRYPTION_KEY: Mutex<Option<[u8; 32]>> = Mutex::new(None);
 
 /// Background sync abort handle
-static SYNC_ABORT: Lazy<Mutex<Option<tokio::sync::watch::Sender<bool>>>> =
-    Lazy::new(|| Mutex::new(None));
+static SYNC_ABORT: Mutex<Option<tokio::sync::watch::Sender<bool>>> = Mutex::new(None);
+
+/// Build an HTTP client for the sync module.
+///
+/// reqwest is compiled with `rustls-no-provider`, which panics when a client is
+/// built before a rustls crypto provider is installed. Every sync client goes
+/// through here so the provider is always in place first. `install_default`
+/// fails harmlessly if another component (the updater) installed one already.
+pub fn http_client() -> reqwest::Client {
+    static PROVIDER: std::sync::Once = std::sync::Once::new();
+    PROVIDER.call_once(|| {
+        if rustls::crypto::CryptoProvider::get_default().is_none() {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+        }
+    });
+    reqwest::Client::new()
+}
 
 /// Get the current sync status from DB metadata.
 pub async fn get_sync_status(db: &Database) -> SyncStatus {
@@ -432,4 +446,16 @@ fn decode_hex(hex: &str) -> Result<Vec<u8>, SyncError> {
                 .map_err(|_| SyncError::Encryption("Invalid hex in salt".into()))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    /// reqwest is built with `rustls-no-provider`: building a client panics unless
+    /// a crypto provider was installed first. `http_client` must take care of that.
+    #[test]
+    fn http_client_builds_without_a_preinstalled_tls_provider() {
+        let _first = super::http_client();
+        let _second = super::http_client();
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+    }
 }

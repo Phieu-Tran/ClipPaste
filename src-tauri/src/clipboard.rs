@@ -9,11 +9,11 @@ use std::sync::Arc;
 use tauri_plugin_clipboard_x::{read_image, read_text, start_listening};
 use uuid::Uuid;
 
-use once_cell::sync::Lazy;
 #[cfg(target_os = "windows")]
 use std::ffi::OsStr;
 #[cfg(target_os = "windows")]
 use std::os::windows::ffi::OsStrExt;
+use std::sync::LazyLock;
 #[cfg(target_os = "windows")]
 use windows::Win32::Foundation::MAX_PATH;
 #[cfg(target_os = "windows")]
@@ -54,14 +54,14 @@ struct ClipboardHashState {
     ignore_hash: Option<String>,
     last_stable_hash: Option<String>,
 }
-static HASH_STATE: Lazy<parking_lot::Mutex<ClipboardHashState>> = Lazy::new(|| {
+static HASH_STATE: LazyLock<parking_lot::Mutex<ClipboardHashState>> = LazyLock::new(|| {
     parking_lot::Mutex::new(ClipboardHashState {
         ignore_hash: None,
         last_stable_hash: None,
     })
 });
-pub static CLIPBOARD_SYNC: Lazy<Arc<tokio::sync::Mutex<()>>> =
-    Lazy::new(|| Arc::new(tokio::sync::Mutex::new(())));
+pub static CLIPBOARD_SYNC: LazyLock<Arc<tokio::sync::Mutex<()>>> =
+    LazyLock::new(|| Arc::new(tokio::sync::Mutex::new(())));
 
 /// In-memory search index keyed by clip uuid.
 /// Loaded once at startup, updated on each clipboard change. HashMap for O(1) remove/update.
@@ -75,22 +75,24 @@ pub struct SearchCacheEntry {
 }
 
 pub type SearchCacheMap = std::collections::HashMap<String, SearchCacheEntry>;
-pub static SEARCH_CACHE: Lazy<parking_lot::RwLock<SearchCacheMap>> =
-    Lazy::new(|| parking_lot::RwLock::new(std::collections::HashMap::new()));
+pub static SEARCH_CACHE: LazyLock<parking_lot::RwLock<SearchCacheMap>> =
+    LazyLock::new(|| parking_lot::RwLock::new(std::collections::HashMap::new()));
 
 /// Tests run in parallel but share SEARCH_CACHE, and some code paths (e.g.
 /// delete_folder_records → load_search_cache) replace the whole map. Every test
 /// that reads or writes the cache holds this lock so they can't clobber each other.
 #[cfg(test)]
-pub static SEARCH_CACHE_TEST_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(Default::default);
+pub static SEARCH_CACHE_TEST_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(Default::default);
 
 /// In-memory settings cache: avoids DB round-trips for hot-path settings like auto_paste, ignore_ghost_clips.
-pub static SETTINGS_CACHE: Lazy<parking_lot::RwLock<std::collections::HashMap<String, String>>> =
-    Lazy::new(|| parking_lot::RwLock::new(std::collections::HashMap::new()));
+pub static SETTINGS_CACHE: LazyLock<
+    parking_lot::RwLock<std::collections::HashMap<String, String>>,
+> = LazyLock::new(|| parking_lot::RwLock::new(std::collections::HashMap::new()));
 
 #[cfg(target_os = "windows")]
-pub static ICON_CACHE: Lazy<parking_lot::Mutex<lru::LruCache<String, Option<String>>>> =
-    Lazy::new(|| {
+pub static ICON_CACHE: LazyLock<parking_lot::Mutex<lru::LruCache<String, Option<String>>>> =
+    LazyLock::new(|| {
         parking_lot::Mutex::new(lru::LruCache::new(
             std::num::NonZeroUsize::new(100).unwrap(),
         ))
@@ -98,8 +100,8 @@ pub static ICON_CACHE: Lazy<parking_lot::Mutex<lru::LruCache<String, Option<Stri
 
 /// App icon lookup: app_name → base64 icon. New clips use this instead of per-clip source_icon.
 const APP_ICONS_CACHE_MAX: usize = 256;
-pub static APP_ICONS_CACHE: Lazy<parking_lot::Mutex<lru::LruCache<String, String>>> =
-    Lazy::new(|| {
+pub static APP_ICONS_CACHE: LazyLock<parking_lot::Mutex<lru::LruCache<String, String>>> =
+    LazyLock::new(|| {
         parking_lot::Mutex::new(lru::LruCache::new(
             std::num::NonZeroUsize::new(APP_ICONS_CACHE_MAX).unwrap(),
         ))
@@ -512,11 +514,14 @@ pub fn generate_thumbnail(png_bytes: &[u8]) -> Option<Vec<u8>> {
     } else {
         img
     };
-    let mut buf = std::io::Cursor::new(Vec::new());
-    thumb
-        .write_to(&mut buf, image::ImageOutputFormat::Jpeg(80))
+    // JPEG has no alpha channel and image 0.25 refuses to encode RGBA as JPEG,
+    // so drop alpha explicitly first.
+    let rgb = thumb.into_rgb8();
+    let mut buf = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 80)
+        .encode_image(&rgb)
         .ok()?;
-    Some(buf.into_inner())
+    Some(buf)
 }
 
 pub fn set_ignore_hash(hash: String) {
@@ -732,7 +737,7 @@ async fn process_clipboard_change(
     if let Ok(read_image_result) = read_image(app.clone(), None).await {
         if let Ok(bytes) = std::fs::read(&read_image_result.path) {
             if let Ok(reader) =
-                image::io::Reader::new(std::io::Cursor::new(&bytes)).with_guessed_format()
+                image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format()
             {
                 if let Ok((width, height)) = reader.into_dimensions() {
                     let size_bytes = bytes.len();
@@ -1632,7 +1637,7 @@ unsafe fn extract_icon(path: &str) -> Option<String> {
             &pixels,
             width as u32,
             height as u32,
-            image::ColorType::Rgba8,
+            image::ExtendedColorType::Rgba8,
         )
         .ok()?;
 
@@ -1780,4 +1785,40 @@ pub fn send_paste_input() {
 #[cfg(target_os = "linux")]
 pub fn send_paste_input() {
     log::warn!("CLIPBOARD: send_paste_input not implemented on Linux");
+}
+
+#[cfg(test)]
+mod thumbnail_tests {
+    use super::{generate_thumbnail, THUMBNAIL_MAX_WIDTH};
+
+    fn png_bytes(img: image::DynamicImage) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+        buf.into_inner()
+    }
+
+    /// Clipboard screenshots are RGBA PNGs; JPEG has no alpha, so the encoder
+    /// must be handed RGB or it rejects the image and no thumbnail is produced.
+    #[test]
+    fn rgba_png_becomes_a_downscaled_jpeg() {
+        let rgba = image::RgbaImage::from_pixel(600, 300, image::Rgba([10, 120, 240, 128]));
+        let thumb = generate_thumbnail(&png_bytes(rgba.into())).expect("thumbnail");
+
+        let decoded = image::load_from_memory(&thumb).unwrap();
+        assert_eq!(
+            image::guess_format(&thumb).unwrap(),
+            image::ImageFormat::Jpeg
+        );
+        assert_eq!(decoded.width(), THUMBNAIL_MAX_WIDTH);
+        assert_eq!(decoded.height(), THUMBNAIL_MAX_WIDTH / 2);
+    }
+
+    #[test]
+    fn small_image_keeps_its_size() {
+        let rgb = image::RgbImage::from_pixel(100, 40, image::Rgb([200, 10, 10]));
+        let thumb = generate_thumbnail(&png_bytes(rgb.into())).expect("thumbnail");
+
+        let decoded = image::load_from_memory(&thumb).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (100, 40));
+    }
 }

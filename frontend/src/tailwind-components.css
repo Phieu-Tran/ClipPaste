@@ -1,0 +1,259 @@
+/*
+ * Hand-written rules that must come BEFORE Tailwind's generated utilities.
+ *
+ * index.css imports this file into the `utilities` cascade layer, ahead of the
+ * generated utilities, which reproduces the order Tailwind v3 produced:
+ *
+ *   1. component classes (.btn, .field, .clip-card, …) — a utility on the same
+ *      element (`btn px-6`) overrides them;
+ *   2. theme/effect-scoped rules (two or more classes) — they still beat a plain
+ *      utility by specificity, but a `hover:` / `dark:` utility wins a tie.
+ *
+ * Single-class helpers (.glass, .animate-*, .transition-spring, …) live at the
+ * end of index.css instead, AFTER the generated utilities, so they win ties
+ * against plain utilities. Later rules win ties — keep the order.
+ */
+
+/* ---- 1. Component classes ---- */
+
+.clip-card {
+  @apply relative rounded-xl border border-border bg-card p-4 transition-all duration-200;
+}
+
+.clip-card:hover {
+  @apply border-primary/50 bg-accent/80;
+}
+
+.clip-card.selected {
+  @apply border-primary bg-primary/5;
+}
+
+.sidebar-item {
+  @apply flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all duration-200;
+}
+
+.sidebar-item:hover {
+  @apply bg-accent text-accent-foreground;
+}
+
+.sidebar-item.active {
+  @apply bg-accent text-accent-foreground;
+}
+
+/* One look for every text input, select and textarea. Call sites used to
+   hand-roll this and drifted apart — three paddings, focus:ring-1 vs ring-2,
+   and one select with outline-none and no ring at all. */
+/* Width is left to the call site (w-full, w-28, flex-1) so a utility never
+   has to fight a width baked into the component class. */
+.field {
+  @apply rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground placeholder-muted-foreground transition-colors duration-200 focus:ring-2 focus:ring-ring focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+/* Compact variant for toolbars and inline filters. */
+.field-sm {
+  @apply px-2 py-1.5 text-xs;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none disabled:opacity-50;
+}
+
+/* Most buttons in this app are toolbar-sized, not the .btn default. */
+.btn-sm {
+  @apply rounded-md px-3 py-1.5 text-xs;
+}
+
+.btn-primary {
+  @apply bg-primary text-primary-foreground hover:bg-primary/90;
+}
+
+.btn-secondary {
+  @apply bg-secondary text-secondary-foreground hover:bg-secondary/80;
+}
+
+.btn-ghost {
+  @apply hover:bg-accent hover:text-accent-foreground;
+}
+
+/* Destructive actions here are soft-tinted, not solid fills. The solid
+   version this class used to hold had zero call sites — every delete button
+   hand-rolled the tinted style below instead. */
+.btn-destructive {
+  @apply border border-destructive/20 bg-destructive/10 text-destructive hover:bg-destructive/20;
+}
+
+.icon-button {
+  @apply rounded-lg p-2 text-muted-foreground transition-all duration-200 hover:bg-accent hover:text-foreground;
+}
+
+.folder-badge {
+  @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium;
+}
+
+.keyboard-shortcut {
+  @apply inline-flex h-6 min-w-[24px] items-center justify-center rounded-sm bg-muted px-1.5 font-mono text-xs text-muted-foreground;
+}
+
+.density-compact .btn {
+  @apply px-3 py-1.5 text-xs;
+}
+
+.density-compact .icon-button {
+  @apply p-1.5;
+}
+
+.density-compact .clip-card {
+  @apply p-3;
+}
+
+.density-compact .search-input {
+  @apply px-3 py-1.5 text-sm;
+}
+
+/* ---- 2. Theme / effect scoped rules ---- */
+
+.theme-glass .glass,
+.theme-glass .glass-dark {
+  @apply bg-background/65 backdrop-blur-2xl;
+}
+
+.theme-glass [data-app-shell],
+.theme-glass [data-settings-shell],
+.theme-glass [data-scratchpad-shell] {
+  background-color: hsl(var(--background) / 0.72);
+}
+
+.theme-graphite [data-app-shell],
+.theme-graphite [data-settings-shell],
+.theme-graphite [data-scratchpad-shell],
+.theme-mono [data-app-shell] {
+  box-shadow:
+    0 8px 28px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+:is(
+    .effect-auto,
+    .effect-glow,
+    .effect-tabbed,
+    .effect-luxe,
+    .effect-mica,
+    .effect-soft,
+    .effect-acrylic,
+    .effect-frost,
+    .effect-prism,
+    .effect-blur,
+    .effect-vivid,
+    .effect-clear,
+    .effect-focus,
+    .effect-neon
+  )
+  :is([data-app-shell], [data-settings-shell], [data-scratchpad-shell]) {
+  background: var(--window-effect-bg);
+  border-color: var(--window-effect-border);
+  box-shadow: var(--window-effect-shadow);
+  backdrop-filter: var(--window-effect-backdrop);
+}
+
+:is(
+    .effect-auto,
+    .effect-glow,
+    .effect-tabbed,
+    .effect-luxe,
+    .effect-mica,
+    .effect-soft,
+    .effect-acrylic,
+    .effect-frost,
+    .effect-prism,
+    .effect-blur,
+    .effect-vivid,
+    .effect-clear,
+    .effect-focus,
+    .effect-neon
+  )
+  [data-window-effect-panel] {
+  background: var(--window-effect-panel-bg);
+  border-color: var(--window-effect-border);
+  box-shadow: var(--window-effect-panel-shadow);
+  backdrop-filter: var(--window-effect-backdrop);
+}
+
+:is(
+    .effect-auto,
+    .effect-glow,
+    .effect-tabbed,
+    .effect-luxe,
+    .effect-mica,
+    .effect-soft,
+    .effect-acrylic,
+    .effect-frost,
+    .effect-prism,
+    .effect-blur,
+    .effect-vivid,
+    .effect-clear,
+    .effect-focus,
+    .effect-neon
+  )
+  [data-window-effect-panel]
+  button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 1px var(--window-effect-border),
+    0 10px 24px hsl(var(--primary) / 0.16);
+}
+
+:is(
+    .effect-auto,
+    .effect-glow,
+    .effect-tabbed,
+    .effect-luxe,
+    .effect-mica,
+    .effect-soft,
+    .effect-acrylic,
+    .effect-frost,
+    .effect-prism,
+    .effect-blur,
+    .effect-vivid,
+    .effect-clear,
+    .effect-focus,
+    .effect-neon
+  )
+  :is(.clip-card, [data-clip-id] > [draggable]) {
+  border-color: var(--window-effect-border);
+  box-shadow: var(--window-effect-card-shadow);
+}
+
+/* Depth effect — cards float above background */
+.dark [data-clip-id] > [draggable] {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.3),
+    0 8px 24px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+
+.dark [data-clip-id] > [draggable]:hover {
+  box-shadow:
+    0 4px 8px rgba(0, 0, 0, 0.3),
+    0 14px 36px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* Light theme depth */
+[data-clip-id] > [draggable] {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.04),
+    0 8px 24px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-clip-id] > [draggable]:hover {
+  box-shadow:
+    0 4px 8px rgba(0, 0, 0, 0.06),
+    0 14px 36px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 0 rgba(255, 255, 255, 1);
+}
+
+.sensitive-blur:hover {
+  filter: blur(0);
+}

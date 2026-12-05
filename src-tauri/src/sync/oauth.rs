@@ -144,7 +144,7 @@ pub async fn authorize() -> Result<(OAuthTokens, String), SyncError> {
 
 /// Exchange authorization code for access + refresh tokens.
 async fn exchange_code(code: &str, redirect_uri: &str) -> Result<OAuthTokens, SyncError> {
-    let client = reqwest::Client::new();
+    let client = crate::sync::http_client();
     let resp = client
         .post(TOKEN_URL)
         .form(&[
@@ -181,7 +181,7 @@ async fn exchange_code(code: &str, redirect_uri: &str) -> Result<OAuthTokens, Sy
 
 /// Refresh an expired access token using the refresh token.
 pub async fn refresh_token(refresh_token: &str) -> Result<OAuthTokens, SyncError> {
-    let client = reqwest::Client::new();
+    let client = crate::sync::http_client();
     let resp = client
         .post(TOKEN_URL)
         .form(&[
@@ -215,7 +215,7 @@ pub async fn refresh_token(refresh_token: &str) -> Result<OAuthTokens, SyncError
 
 /// Get user's email from Google userinfo endpoint.
 async fn get_user_email(access_token: &str) -> Result<String, SyncError> {
-    let client = reqwest::Client::new();
+    let client = crate::sync::http_client();
     let resp = client
         .get(USERINFO_URL)
         .bearer_auth(access_token)
@@ -237,7 +237,7 @@ async fn get_user_email(access_token: &str) -> Result<String, SyncError> {
 
 /// Revoke access (disconnect).
 pub async fn revoke_token(token: &str) -> Result<(), SyncError> {
-    let client = reqwest::Client::new();
+    let client = crate::sync::http_client();
     let _ = client
         .post("https://oauth2.googleapis.com/revoke")
         .form(&[("token", token)])

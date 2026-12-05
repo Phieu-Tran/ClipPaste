@@ -32,7 +32,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       );
     } else if (tok.startsWith('`') && tok.endsWith('`')) {
       out.push(
-        <code key={`c${key++}`} className="rounded bg-white/10 px-1 font-mono text-[10px]">
+        <code key={`c${key++}`} className="rounded-sm bg-white/10 px-1 font-mono text-[10px]">
           {tok.slice(1, -1)}
         </code>
       );

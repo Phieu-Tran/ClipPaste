@@ -5,6 +5,7 @@ use super::helpers::{
 use crate::database::Database;
 use crate::models::{Clip, ClipboardItem};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
@@ -986,10 +987,31 @@ pub async fn search_clips(
     offset: i64,
     db: tauri::State<'_, Arc<Database>>,
 ) -> Result<Vec<ClipboardItem>, String> {
+    search_clips_inner(
+        &db,
+        &query,
+        filter_id.as_deref(),
+        type_filter,
+        limit,
+        offset,
+    )
+    .await
+}
+
+/// Body of the `search_clips` command, split out so it can run against a plain
+/// `Database` in tests.
+async fn search_clips_inner(
+    db: &Database,
+    query: &str,
+    filter_id: Option<&str>,
+    type_filter: Option<String>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<ClipboardItem>, String> {
     let pool = &db.pool;
 
     let query_lower = query.to_lowercase();
-    let folder_filter: Option<i64> = filter_id.as_deref().and_then(|id| id.parse::<i64>().ok());
+    let folder_filter: Option<i64> = filter_id.and_then(|id| id.parse::<i64>().ok());
     let type_filter = type_filter.filter(|value| !value.trim().is_empty());
     let limit = limit.max(0);
     let offset = offset.max(0);
@@ -1005,11 +1027,7 @@ pub async fn search_clips(
         )
         .await?
         {
-            let mut items = Vec::with_capacity(clips.len());
-            for clip in &clips {
-                items.push(clip_to_item_async(clip, &db.images_dir, false).await);
-            }
-            return Ok(items);
+            return Ok(clips_to_items(&clips, &db.images_dir).await);
         }
 
         return search_clips_filtered_sql(
@@ -1027,33 +1045,42 @@ pub async fn search_clips(
     if let Some(clips) =
         search_clips_fts(pool, &query_lower, folder_filter, None, limit, offset).await?
     {
-        if offset > 0 || clips.len() >= limit as usize {
-            let mut items = Vec::with_capacity(clips.len());
-            for clip in &clips {
-                items.push(clip_to_item_async(clip, &db.images_dir, false).await);
-            }
-            return Ok(items);
+        if clips.len() >= limit as usize {
+            return Ok(clips_to_items(&clips, &db.images_dir).await);
         }
 
-        let mut seen: std::collections::HashSet<String> =
-            clips.iter().map(|clip| clip.uuid.clone()).collect();
-        let mut fallback = search_clips_cache(
-            pool,
-            &db.images_dir,
-            &query_lower,
-            folder_filter,
-            limit,
-            offset,
-        )
-        .await?;
-        fallback.retain(|item| seen.insert(item.id.clone()));
+        // FTS ran out inside this page. The rest of the list comes from the
+        // in-memory cache: mid-word substrings, fuzzy and typo matches that FTS
+        // prefix terms cannot see, minus every clip FTS already returned.
+        //
+        // The result is one list — all FTS rows, then the cache-only rows — so
+        // the cache offset is the page offset shifted back by the FTS total.
+        // (Previously any page after the first returned FTS rows only, so
+        // cache-only matches beyond the first page could never be reached.)
+        let page_uuids = || clips.iter().map(|clip| clip.uuid.clone()).collect();
+        let fts_uuids: HashSet<String> = if offset == 0 {
+            page_uuids()
+        } else {
+            fts_match_uuids(pool, &query_lower, folder_filter)
+                .await
+                .unwrap_or_else(page_uuids)
+        };
+        let cache_offset = (offset - fts_uuids.len() as i64).max(0);
+        let remaining = limit - clips.len() as i64;
 
-        let remaining = (limit as usize).saturating_sub(clips.len());
-        let mut items = Vec::with_capacity(limit as usize);
-        for clip in &clips {
-            items.push(clip_to_item_async(clip, &db.images_dir, false).await);
-        }
-        items.extend(fallback.into_iter().take(remaining));
+        let mut items = clips_to_items(&clips, &db.images_dir).await;
+        items.extend(
+            search_clips_cache(
+                pool,
+                &db.images_dir,
+                &query_lower,
+                folder_filter,
+                fts_uuids,
+                remaining,
+                cache_offset,
+            )
+            .await?,
+        );
         return Ok(items);
     }
 
@@ -1062,35 +1089,47 @@ pub async fn search_clips(
         &db.images_dir,
         &query_lower,
         folder_filter,
+        HashSet::new(),
         limit,
         offset,
     )
     .await
 }
 
-async fn search_clips_cache(
-    pool: &sqlx::SqlitePool,
-    images_dir: &std::path::Path,
+async fn clips_to_items(clips: &[Clip], images_dir: &std::path::Path) -> Vec<ClipboardItem> {
+    let mut items = Vec::with_capacity(clips.len());
+    for clip in clips {
+        items.push(clip_to_item_async(clip, images_dir, false).await);
+    }
+    items
+}
+
+/// Scan the in-memory `SEARCH_CACHE` and return the uuids of one page of matches,
+/// best match first. Matches against preview AND note; `exclude` drops clips the
+/// caller already has (the FTS results).
+///
+/// match_tier: 0=exact phrase, 1=all words substring, 2=note match,
+/// 3=fuzzy subsequence, 4=approx (typo-tolerant)
+fn scan_search_cache(
     query_lower: &str,
     folder_filter: Option<i64>,
+    exclude: &HashSet<String>,
     limit: i64,
     offset: i64,
-) -> Result<Vec<ClipboardItem>, String> {
+) -> Vec<String> {
     // Split query into words for multi-word matching — collect as &str slices to avoid allocations
     let query_words: Vec<&str> = query_lower.split_whitespace().collect();
 
-    // Search clips, match against preview AND note
-    // When a folder is selected, restrict results to that folder
-    // Uses HashMap-based SEARCH_CACHE: uuid → search metadata
-    // match_tier: 0=exact phrase, 1=all words substring, 2=note match, 3=fuzzy subsequence, 4=approx (typo-tolerant)
     let matched: Vec<SearchMatch> = {
         let cache = crate::clipboard::SEARCH_CACHE.read();
         cache
             .iter()
+            // When a folder is selected, restrict results to that folder
             .filter(|(_, entry)| match folder_filter {
                 Some(target_fid) => entry.folder_id == Some(target_fid),
                 None => true,
             })
+            .filter(|(uuid, _)| !exclude.contains(uuid.as_str()))
             .filter_map(|(uuid, entry)| {
                 // Tier 0: exact phrase match
                 if entry.preview.contains(query_lower) {
@@ -1126,7 +1165,27 @@ async fn search_clips_cache(
     };
 
     // Sort: relevance FIRST (exact > words > note > fuzzy), folder as tiebreaker
-    let matched = paginate_search_matches(matched, folder_filter, limit, offset);
+    paginate_search_matches(matched, folder_filter, limit, offset)
+}
+
+async fn search_clips_cache(
+    pool: &sqlx::SqlitePool,
+    images_dir: &std::path::Path,
+    query_lower: &str,
+    folder_filter: Option<i64>,
+    exclude: HashSet<String>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<ClipboardItem>, String> {
+    // The scan is CPU-bound (up to 50k entries through the fuzzy and edit-distance
+    // tiers) and holds the cache read lock throughout, so run it on the blocking
+    // pool instead of stalling an async worker thread.
+    let query = query_lower.to_string();
+    let matched = tokio::task::spawn_blocking(move || {
+        scan_search_cache(&query, folder_filter, &exclude, limit, offset)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
 
     let mut clips: Vec<Clip> = if matched.is_empty() {
         Vec::new()
@@ -1303,6 +1362,37 @@ async fn search_clips_fts(
                 e
             );
             Ok(None)
+        }
+    }
+}
+
+/// Uuids of every clip the FTS index matches for this query, unpaginated.
+/// Used to know where the FTS part of the result list ends and to keep those
+/// clips out of the cache part. `None` if FTS cannot run the query.
+async fn fts_match_uuids(
+    pool: &sqlx::SqlitePool,
+    query_lower: &str,
+    folder_filter: Option<i64>,
+) -> Option<HashSet<String>> {
+    let match_query = build_fts_query(query_lower)?;
+
+    let mut sql = String::from(
+        "SELECT c.uuid FROM clips_fts f JOIN clips c ON c.id = f.rowid WHERE clips_fts MATCH ?",
+    );
+    if folder_filter.is_some() {
+        sql.push_str(" AND c.folder_id = ?");
+    }
+
+    let mut query = sqlx::query_scalar::<_, String>(&sql).bind(match_query);
+    if let Some(fid) = folder_filter {
+        query = query.bind(fid);
+    }
+
+    match query.fetch_all(pool).await {
+        Ok(uuids) => Some(uuids.into_iter().collect()),
+        Err(e) => {
+            log::debug!("FTS uuid lookup failed: {}", e);
+            None
         }
     }
 }
@@ -1539,6 +1629,79 @@ mod tests {
             Some("hello* AND world*".to_string())
         );
         assert_eq!(build_fts_query("! ?"), None);
+    }
+
+    /// Insert a text clip into the DB (indexed by FTS via trigger) and the search cache.
+    async fn insert_search_clip(db: &crate::database::Database, uuid: &str, text: &str) {
+        sqlx::query(
+            "INSERT INTO clips (uuid, clip_type, content, text_preview, content_hash, is_deleted, is_pinned, created_at, last_accessed)
+             VALUES (?, 'text', ?, ?, ?, 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+        )
+        .bind(uuid)
+        .bind(text.as_bytes())
+        .bind(text)
+        .bind(crate::clipboard::calculate_hash(text.as_bytes()))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        crate::clipboard::add_to_search_cache(uuid, text, None);
+    }
+
+    /// FTS only sees whole-word prefixes, so a query can have a few FTS hits and
+    /// many more mid-word hits that only the cache finds. Paging must walk through
+    /// all of them exactly once: FTS rows first, then the cache-only rows.
+    #[tokio::test]
+    async fn search_pages_through_fts_then_cache_only_matches() {
+        let _cache_lock = crate::clipboard::SEARCH_CACHE_TEST_LOCK.lock().await;
+
+        let temp_dir =
+            std::env::temp_dir().join(format!("clippaste_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_path = temp_dir.join("test.db");
+        let db = crate::database::Database::new(db_path.to_str().unwrap(), &temp_dir).await;
+        db.migrate().await.expect("Migration should succeed");
+
+        // 3 clips FTS matches ("vexoq" starts a word) + 7 only the cache matches (mid-word).
+        let mut uuids = Vec::new();
+        for i in 0..3 {
+            let uuid = format!("search-page-fts-{i}");
+            insert_search_clip(&db, &uuid, &format!("vexoq item {i}")).await;
+            uuids.push(uuid);
+        }
+        for i in 0..7 {
+            let uuid = format!("search-page-cache-{i}");
+            insert_search_clip(&db, &uuid, &format!("prevexoq item {i}")).await;
+            uuids.push(uuid);
+        }
+
+        let mut pages = Vec::new();
+        for offset in [0, 4, 8, 12] {
+            let page = super::search_clips_inner(&db, "vexoq", None, None, 4, offset)
+                .await
+                .unwrap();
+            pages.push(page.into_iter().map(|item| item.id).collect::<Vec<_>>());
+        }
+
+        for uuid in &uuids {
+            crate::clipboard::remove_from_search_cache(uuid);
+        }
+        drop(db);
+        let _ = std::fs::remove_dir_all(&temp_dir);
+
+        assert_eq!(
+            pages.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![4, 4, 2, 0],
+            "pages: {pages:?}"
+        );
+        // FTS matches lead the list.
+        assert!(pages[0][..3]
+            .iter()
+            .all(|id| id.starts_with("search-page-fts-")));
+
+        let mut seen: Vec<String> = pages.into_iter().flatten().collect();
+        seen.sort();
+        uuids.sort();
+        assert_eq!(seen, uuids, "every match exactly once across pages");
     }
 }
 

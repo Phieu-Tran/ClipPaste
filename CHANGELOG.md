@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.0] - 2026-12-05
+
+### Fixed
+
+- **Search stopped after the first page of fuzzy results**: when the full-text index found only a few clips, the remaining matches (text in the middle of a word, typos) came from the in-memory cache — but only on the first page. Scrolling further returned nothing, so with the 20-per-page list anything past the first 20 results was unreachable. Paging now walks one combined list: full-text matches first, then every cache-only match exactly once.
+
+### Changed
+
+- **Dependency cleanup**: `image` 0.24 → 0.25, `reqwest` 0.12 → 0.13, `zip` 2 → 9 and `dirs` 5 → 7 now match the versions Tauri and its plugins already use, so each is compiled once instead of twice (`Cargo.lock`: 710 → 665 packages). `once_cell` is replaced by `std::sync::LazyLock`. `zip` is built with Deflate only — the format backups have always used.
+- **Google Drive sync uses rustls instead of the Windows TLS stack**: the same TLS backend the updater already uses, with certificates still verified against the system store. Requests go over HTTP/1.1.
+- **Frontend upgrades**: React 18 → 19, Vite 5 → 8 (browser target pinned to the previous one so older WebKitGTK on Linux keeps working), TypeScript 5.9 → 6.0, i18next 26 → 27 with react-i18next 17 → 18, lucide-react 0.294 → 1.x (the GitHub folder icon it no longer ships is kept in-app, so existing folders look the same), plus minor updates to the lint/format toolchain.
+- **Tailwind CSS 3 → 4** with no visual change: the v3 colour palette, line-heights, button cursor, placeholder colour and sRGB gradient interpolation are pinned, and hand-written rules keep their original cascade order (`tailwind-components.css` before Tailwind's utilities, single-class helpers after). Checked by pixel-comparing 116 screens (every theme preset, window effect, font, both colour schemes, settings tabs, modals and hover states) against the previous build. Configuration moved from `tailwind.config.js` into `index.css`.
+
+### Performance
+
+- **IPC uses Tauri's fast channel again**: the Content Security Policy had no `connect-src`, so every window's first call to the backend was blocked (`http://ipc.localhost` … "violates Content Security Policy") and Tauri fell back to the slower `postMessage` bridge for the rest of the session. The policy now allows `ipc:` / `http://ipc.localhost`.
+- **Search no longer blocks the async runtime**: the in-memory fuzzy scan (up to 50,000 clips through the subsequence and edit-distance tiers) runs on the blocking thread pool.
+
+---
+
 ## [2.0.2] - 2026-11-25
 
 ### Fixed

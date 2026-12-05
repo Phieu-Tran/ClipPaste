@@ -258,7 +258,7 @@ export function GeneralTab({
                     onClick={() => updateSetting('interface_theme', themeOption.id)}
                     className={`group min-h-[68px] overflow-hidden rounded-md border p-2 text-left transition-all ${
                       selected
-                        ? 'border-primary bg-primary/10 text-foreground shadow-lg shadow-primary/10 ring-1 ring-primary/40'
+                        ? 'border-primary bg-primary/10 text-foreground shadow-lg ring-1 shadow-primary/10 ring-primary/40'
                         : 'border-border/60 bg-background/35 text-muted-foreground hover:border-primary/50 hover:bg-accent/40 hover:text-foreground'
                     }`}
                     aria-pressed={selected}
@@ -436,7 +436,7 @@ export function GeneralTab({
                   aria-pressed={selected}
                 >
                   <span
-                    className={`h-7 w-8 shrink-0 rounded bg-gradient-to-br ${effect.preview} ring-1 ring-white/10`}
+                    className={`h-7 w-8 shrink-0 rounded-sm bg-linear-to-br/srgb ${effect.preview} ring-1 ring-white/10`}
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-semibold">{effect.label}</span>
@@ -471,7 +471,7 @@ export function GeneralTab({
             className={`h-6 w-11 rounded-full transition-colors ${settings.startup_with_windows ? 'bg-primary' : 'bg-accent'}`}
           >
             <div
-              className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${settings.startup_with_windows ? 'translate-x-5' : 'translate-x-0.5'}`}
+              className={`h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${settings.startup_with_windows ? 'translate-x-5' : 'translate-x-0.5'}`}
             />
           </button>
         </div>
@@ -486,7 +486,7 @@ export function GeneralTab({
             className={`h-6 w-11 rounded-full transition-colors ${settings.auto_paste ? 'bg-primary' : 'bg-accent'}`}
           >
             <div
-              className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${settings.auto_paste ? 'translate-x-5' : 'translate-x-0.5'}`}
+              className={`h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${settings.auto_paste ? 'translate-x-5' : 'translate-x-0.5'}`}
             />
           </button>
         </div>
@@ -504,7 +504,7 @@ export function GeneralTab({
             className={`h-6 w-11 shrink-0 rounded-full transition-colors ${settings.sensitive_detection ? 'bg-primary' : 'bg-accent'}`}
           >
             <div
-              className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${settings.sensitive_detection ? 'translate-x-5' : 'translate-x-0.5'}`}
+              className={`h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${settings.sensitive_detection ? 'translate-x-5' : 'translate-x-0.5'}`}
             />
           </button>
         </div>
@@ -519,7 +519,7 @@ export function GeneralTab({
             className={`h-6 w-11 rounded-full transition-colors ${settings.ignore_ghost_clips ? 'bg-primary' : 'bg-accent'}`}
           >
             <div
-              className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${settings.ignore_ghost_clips ? 'translate-x-5' : 'translate-x-0.5'}`}
+              className={`h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${settings.ignore_ghost_clips ? 'translate-x-5' : 'translate-x-0.5'}`}
             />
           </button>
         </div>
@@ -553,7 +553,7 @@ export function GeneralTab({
                 </button>
                 <button
                   onClick={handleCancelRecording}
-                  className="rounded bg-muted px-3 py-1 text-xs text-muted-foreground"
+                  className="rounded-sm bg-muted px-3 py-1 text-xs text-muted-foreground"
                 >
                   {t('common.cancel')}
                 </button>
@@ -564,7 +564,7 @@ export function GeneralTab({
               onClick={handleStartRecording}
               className="flex w-full items-center gap-2 rounded-lg border border-border bg-input px-3 py-2 text-sm transition-colors hover:border-primary"
             >
-              <span className="rounded bg-accent px-2 py-0.5 font-mono text-xs font-medium">
+              <span className="rounded-sm bg-accent px-2 py-0.5 font-mono text-xs font-medium">
                 {settings.hotkey}
               </span>
             </button>
@@ -732,7 +732,7 @@ export function GeneralTab({
               aria-label={t('general.toggleImageAutoDelete')}
             >
               <span
-                className={`block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                className={`block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
                   settings.image_auto_delete ? 'translate-x-5' : 'translate-x-0.5'
                 }`}
               />
@@ -801,7 +801,7 @@ export function GeneralTab({
                 </div>
               )}
             </div>
-            <div className="flex flex-shrink-0 gap-2">
+            <div className="flex shrink-0 gap-2">
               <button
                 onClick={previewOldImages}
                 disabled={cleanupPreviewLoading || cleanupRunning}

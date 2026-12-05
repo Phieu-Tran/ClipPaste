@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { cmd } from '../commands';
 
 interface UseWindowLifecycleOptions {
-  searchInputRef: React.RefObject<HTMLInputElement>;
+  searchInputRef: React.RefObject<HTMLInputElement | null>;
   selectedFolderRef: React.MutableRefObject<string | null>;
   loadClipsRef: React.MutableRefObject<
     (

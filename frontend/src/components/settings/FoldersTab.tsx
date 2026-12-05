@@ -432,19 +432,19 @@ export function FoldersTab({
 
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-lg border border-border/60 bg-background/40 px-3 py-2">
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <div className="text-[10px] tracking-wide text-muted-foreground uppercase">
             {t('folders.statFolders')}
           </div>
           <div className="text-lg font-semibold tabular-nums">{customFolders.length}</div>
         </div>
         <div className="rounded-lg border border-border/60 bg-background/40 px-3 py-2">
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <div className="text-[10px] tracking-wide text-muted-foreground uppercase">
             {t('folders.statFiled')}
           </div>
           <div className="text-lg font-semibold tabular-nums">{totalFiledClips}</div>
         </div>
         <div className="rounded-lg border border-border/60 bg-background/40 px-3 py-2">
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <div className="text-[10px] tracking-wide text-muted-foreground uppercase">
             {t('folders.statSelected')}
           </div>
           <div className="text-lg font-semibold tabular-nums">{selectedClipCount}</div>
@@ -461,12 +461,12 @@ export function FoldersTab({
                 value={folderSearch}
                 onChange={(e) => setFolderSearch(e.target.value)}
                 placeholder={t('folders.filterPlaceholder')}
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                className="min-w-0 flex-1 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
               />
               {folderSearch && (
                 <button
                   onClick={() => setFolderSearch('')}
-                  className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <X size={13} />
                 </button>
@@ -566,14 +566,14 @@ export function FoldersTab({
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   onClick={() => startRenameFolder(selectedFolder)}
-                  className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="rounded-sm p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                   title={t('folders.renameFolder')}
                 >
                   <Pencil size={14} />
                 </button>
                 <button
                   onClick={() => handleDeleteFolder(selectedFolder.id)}
-                  className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  className="rounded-sm p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   title={t('dialogs.deleteFolderTitle')}
                 >
                   <Trash2 size={14} />

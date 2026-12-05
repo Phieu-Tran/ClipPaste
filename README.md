@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-    Built with <strong>Rust + Tauri v2 + React 18 + TypeScript</strong> — fast, private, and lightweight.
+    Built with <strong>Rust + Tauri v2 + React 19 + TypeScript</strong> — fast, private, and lightweight.
 </p>
 
 ---
@@ -182,7 +182,7 @@
 
 ```mermaid
 graph TB
-    subgraph Frontend["Frontend (React 18 + TypeScript)"]
+    subgraph Frontend["Frontend (React 19 + TypeScript)"]
         App["App.tsx<br/><i>Orchestrator</i>"]
 
         subgraph Hooks["Custom Hooks"]
@@ -371,7 +371,7 @@ sequenceDiagram
 | Layer | Technology |
 |:------|:-----------|
 | Framework | [Tauri v2](https://tauri.app/) |
-| Frontend | React 18 + TypeScript + Vite |
+| Frontend | React 19 + TypeScript + Vite |
 | Styling | TailwindCSS v3 + tailwind-merge |
 | Virtual List | [@tanstack/react-virtual](https://tanstack.com/virtual) |
 | Backend | Rust (Tokio async runtime) |

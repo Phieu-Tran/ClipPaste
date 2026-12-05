@@ -439,18 +439,18 @@ export function DashboardTab({
                 className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent/30"
               >
                 {/* Time */}
-                <span className="w-12 flex-shrink-0 text-[11px] tabular-nums text-muted-foreground/60">
+                <span className="w-12 shrink-0 text-[11px] text-muted-foreground/60 tabular-nums">
                   {formatTime(clip.created_at)}
                 </span>
                 {/* Type badge */}
                 {clip.clip_type === 'image' ? (
-                  <div className="flex h-8 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded border border-border/30">
+                  <div className="flex h-8 w-10 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-border/30">
                     <DashboardImageThumb clipId={clip.id} />
                   </div>
                 ) : (
                   <div
                     className={clsx(
-                      'flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[9px] font-bold',
+                      'flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-[9px] font-bold',
                       clip.subtype === 'url'
                         ? 'bg-blue-500/20 text-blue-400'
                         : clip.subtype === 'email'
@@ -492,7 +492,7 @@ export function DashboardTab({
                 {/* Source app */}
                 {clip.source_app && (
                   <span
-                    className="flex-shrink-0 truncate text-[10px] text-muted-foreground/40"
+                    className="shrink-0 truncate text-[10px] text-muted-foreground/40"
                     style={{ maxWidth: 80 }}
                   >
                     {clip.source_app}
@@ -589,7 +589,7 @@ export function DashboardTab({
                   <span className="w-20 truncate text-xs font-medium">{app.app}</span>
                   <div className="flex-1">
                     <div
-                      className="h-2 rounded-full bg-gradient-to-r from-indigo-500/80 to-purple-500/60"
+                      className="h-2 rounded-full bg-linear-to-r/srgb from-indigo-500/80 to-purple-500/60"
                       style={{ width: `${(app.count / maxApp) * 100}%` }}
                     />
                   </div>
@@ -616,7 +616,7 @@ export function DashboardTab({
               {dashStats.most_pasted.map((clip, i) => (
                 <div
                   key={clip.id}
-                  className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-accent/30"
+                  className="flex items-center gap-2 rounded-sm px-1.5 py-1 hover:bg-accent/30"
                 >
                   <span className="text-[10px] text-muted-foreground/50">{i + 1}.</span>
                   <span className="flex-1 truncate font-mono text-[10px] text-foreground/70">

@@ -38,7 +38,7 @@ export function MoveClipPopover({
   return (
     <div
       ref={popoverRef}
-      className="absolute right-0 top-8 z-30 w-64 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+      className="absolute top-8 right-0 z-30 w-64 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
@@ -49,7 +49,7 @@ export function MoveClipPopover({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('batchBar.searchFolders')}
-          className="min-w-0 flex-1 bg-transparent text-xs focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent text-xs focus:outline-hidden"
         />
       </div>
       <div className="max-h-56 overflow-y-auto py-1">
@@ -70,7 +70,7 @@ export function MoveClipPopover({
           >
             <FolderIcon size={13} className="text-blue-400" />
             <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-            <span className="text-[10px] tabular-nums text-muted-foreground">
+            <span className="text-[10px] text-muted-foreground tabular-nums">
               {folder.item_count}
             </span>
           </button>

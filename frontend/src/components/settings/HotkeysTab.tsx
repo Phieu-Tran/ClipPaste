@@ -13,7 +13,7 @@ interface HotkeysTabProps {
 
 function KeyBadge({ label }: { label: string }) {
   return (
-    <kbd className="inline-flex min-w-[24px] items-center justify-center rounded-md border border-border bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
+    <kbd className="inline-flex min-w-[24px] items-center justify-center rounded-md border border-border bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-xs">
       {label}
     </kbd>
   );

@@ -48,22 +48,22 @@ export function FolderClipRow({
       <div className="min-w-0 flex-1">
         <div className="truncate text-xs text-foreground/90">{previewText}</div>
         {clip.note && (
-          <div className="truncate text-[11px] italic text-muted-foreground">{clip.note}</div>
+          <div className="truncate text-[11px] text-muted-foreground italic">{clip.note}</div>
         )}
       </div>
-      <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+      <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
         {formatRelativeTime(clip.created_at)}
       </span>
       {clip.is_pinned && (
         <Pin size={11} className="shrink-0 text-amber-400" aria-label={t('folders.pinned')} />
       )}
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <button
           onClick={(e) => {
             e.stopPropagation();
             onToggleMove();
           }}
-          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
           title={t('folders.moveToAnother')}
         >
           <ArrowRightLeft size={12} />
@@ -73,7 +73,7 @@ export function FolderClipRow({
             e.stopPropagation();
             onDelete();
           }}
-          className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="rounded-sm p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
           title={t('folders.deleteClip')}
         >
           <Trash2 size={12} />

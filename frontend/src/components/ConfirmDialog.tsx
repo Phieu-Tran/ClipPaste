@@ -40,9 +40,9 @@ export function ConfirmDialog({
   if (!isOpen) return null;
 
   return (
-    <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+    <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs">
       <div className="animate-fade-in w-full max-w-md rounded-lg border border-border bg-background shadow-xl">
-        <div className="px-6 pb-6 pt-5">
+        <div className="px-6 pt-5 pb-6">
           <div className="mb-4 flex items-start justify-between">
             <div className="flex items-center gap-2">
               <div
@@ -71,7 +71,7 @@ export function ConfirmDialog({
           {details && details.length > 0 && (
             <div className="mt-4 space-y-2 rounded-md border border-border bg-card/40 p-3">
               {details.map((detail) => (
-                <div key={detail} className="break-words text-xs text-muted-foreground">
+                <div key={detail} className="text-xs wrap-break-word text-muted-foreground">
                   {detail}
                 </div>
               ))}

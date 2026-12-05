@@ -1,6 +1,91 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind v4, split into its parts so tailwind-components.css can sit between
+   preflight and the generated utilities (see the comment in that file). */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import './tailwind-components.css' layer(utilities);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import './tailwind-v3-palette.css';
+
+/* Same files Tailwind v3 scanned (`content` in the old tailwind.config.js). */
+@source '../**/*.{html,js,jsx,ts,tsx}';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+
+  --color-sidebar: hsl(var(--sidebar-background));
+  --color-sidebar-foreground: hsl(var(--sidebar-foreground));
+  --color-sidebar-border: hsl(var(--sidebar-border));
+
+  /* Tailwind v4 made font-size line-heights unitless ratios, which children with
+     their own font size (text-[10px] inside text-sm) then inherit as a ratio and
+     end up shorter. Keep the fixed v3 values so nested text keeps its height. */
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  /* v4 preflight gives buttons the default cursor; keep the pointer from v3. */
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* v4 preflight uses the text colour at 50% for placeholders; keep v3 gray-400. */
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-gray-400);
+  }
+}
 
 @layer base {
   :root {
@@ -1015,102 +1100,8 @@
   }
 }
 
-@layer components {
-  .clip-card {
-    @apply relative rounded-xl border border-border bg-card p-4 transition-all duration-200;
-  }
-
-  .clip-card:hover {
-    @apply border-primary/50 bg-accent/80;
-  }
-
-  .clip-card.selected {
-    @apply border-primary bg-primary/5;
-  }
-
-  .sidebar-item {
-    @apply flex items-center gap-3 rounded-lg px-3 py-2 text-muted-foreground transition-all duration-200;
-  }
-
-  .sidebar-item:hover {
-    @apply bg-accent text-accent-foreground;
-  }
-
-  .sidebar-item.active {
-    @apply bg-accent text-accent-foreground;
-  }
-
-  /* One look for every text input, select and textarea. Call sites used to
-     hand-roll this and drifted apart — three paddings, focus:ring-1 vs ring-2,
-     and one select with outline-none and no ring at all. */
-  /* Width is left to the call site (w-full, w-28, flex-1) so a utility never
-     has to fight a width baked into the component class. */
-  .field {
-    @apply rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground placeholder-muted-foreground transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50;
-  }
-
-  /* Compact variant for toolbars and inline filters. */
-  .field-sm {
-    @apply px-2 py-1.5 text-xs;
-  }
-
-  .btn {
-    @apply inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
-  }
-
-  /* Most buttons in this app are toolbar-sized, not the .btn default. */
-  .btn-sm {
-    @apply rounded-md px-3 py-1.5 text-xs;
-  }
-
-  .btn-primary {
-    @apply bg-primary text-primary-foreground hover:bg-primary/90;
-  }
-
-  .btn-secondary {
-    @apply bg-secondary text-secondary-foreground hover:bg-secondary/80;
-  }
-
-  .btn-ghost {
-    @apply hover:bg-accent hover:text-accent-foreground;
-  }
-
-  /* Destructive actions here are soft-tinted, not solid fills. The solid
-     version this class used to hold had zero call sites — every delete button
-     hand-rolled the tinted style below instead. */
-  .btn-destructive {
-    @apply border border-destructive/20 bg-destructive/10 text-destructive hover:bg-destructive/20;
-  }
-
-  .icon-button {
-    @apply rounded-lg p-2 text-muted-foreground transition-all duration-200 hover:bg-accent hover:text-foreground;
-  }
-
-  .folder-badge {
-    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium;
-  }
-
-  .keyboard-shortcut {
-    @apply inline-flex h-6 min-w-[24px] items-center justify-center rounded bg-muted px-1.5 font-mono text-xs text-muted-foreground;
-  }
-
-  .density-compact .btn {
-    @apply px-3 py-1.5 text-xs;
-  }
-
-  .density-compact .icon-button {
-    @apply p-1.5;
-  }
-
-  .density-compact .clip-card {
-    @apply p-3;
-  }
-
-  .density-compact .search-input {
-    @apply px-3 py-1.5 text-sm;
-  }
-}
-
+/* Single-class helpers. They come after the generated utilities so they win ties
+   against plain utilities; anything more specific belongs in tailwind-components.css. */
 @layer utilities {
   .glass {
     @apply bg-background/80 backdrop-blur-xl;
@@ -1118,26 +1109,6 @@
 
   .glass-dark {
     @apply bg-background/90 backdrop-blur-xl;
-  }
-
-  .theme-glass .glass,
-  .theme-glass .glass-dark {
-    @apply bg-background/65 backdrop-blur-2xl;
-  }
-
-  .theme-glass [data-app-shell],
-  .theme-glass [data-settings-shell],
-  .theme-glass [data-scratchpad-shell] {
-    background-color: hsl(var(--background) / 0.72);
-  }
-
-  .theme-graphite [data-app-shell],
-  .theme-graphite [data-settings-shell],
-  .theme-graphite [data-scratchpad-shell],
-  .theme-mono [data-app-shell] {
-    box-shadow:
-      0 8px 28px rgba(0, 0, 0, 0.2),
-      inset 0 1px 0 rgba(255, 255, 255, 0.05);
   }
 
   [data-app-shell],
@@ -1351,128 +1322,6 @@
     --window-effect-backdrop: blur(10px) saturate(1.2);
   }
 
-  :is(
-      .effect-auto,
-      .effect-glow,
-      .effect-tabbed,
-      .effect-luxe,
-      .effect-mica,
-      .effect-soft,
-      .effect-acrylic,
-      .effect-frost,
-      .effect-prism,
-      .effect-blur,
-      .effect-vivid,
-      .effect-clear,
-      .effect-focus,
-      .effect-neon
-    )
-    :is([data-app-shell], [data-settings-shell], [data-scratchpad-shell]) {
-    background: var(--window-effect-bg);
-    border-color: var(--window-effect-border);
-    box-shadow: var(--window-effect-shadow);
-    backdrop-filter: var(--window-effect-backdrop);
-  }
-
-  :is(
-      .effect-auto,
-      .effect-glow,
-      .effect-tabbed,
-      .effect-luxe,
-      .effect-mica,
-      .effect-soft,
-      .effect-acrylic,
-      .effect-frost,
-      .effect-prism,
-      .effect-blur,
-      .effect-vivid,
-      .effect-clear,
-      .effect-focus,
-      .effect-neon
-    )
-    [data-window-effect-panel] {
-    background: var(--window-effect-panel-bg);
-    border-color: var(--window-effect-border);
-    box-shadow: var(--window-effect-panel-shadow);
-    backdrop-filter: var(--window-effect-backdrop);
-  }
-
-  :is(
-      .effect-auto,
-      .effect-glow,
-      .effect-tabbed,
-      .effect-luxe,
-      .effect-mica,
-      .effect-soft,
-      .effect-acrylic,
-      .effect-frost,
-      .effect-prism,
-      .effect-blur,
-      .effect-vivid,
-      .effect-clear,
-      .effect-focus,
-      .effect-neon
-    )
-    [data-window-effect-panel]
-    button[aria-pressed='true'] {
-    box-shadow:
-      0 0 0 1px var(--window-effect-border),
-      0 10px 24px hsl(var(--primary) / 0.16);
-  }
-
-  :is(
-      .effect-auto,
-      .effect-glow,
-      .effect-tabbed,
-      .effect-luxe,
-      .effect-mica,
-      .effect-soft,
-      .effect-acrylic,
-      .effect-frost,
-      .effect-prism,
-      .effect-blur,
-      .effect-vivid,
-      .effect-clear,
-      .effect-focus,
-      .effect-neon
-    )
-    :is(.clip-card, [data-clip-id] > [draggable]) {
-    border-color: var(--window-effect-border);
-    box-shadow: var(--window-effect-card-shadow);
-  }
-
-  /* Depth effect — cards float above background */
-  .dark [data-clip-id] > [draggable] {
-    box-shadow:
-      0 2px 4px rgba(0, 0, 0, 0.3),
-      0 8px 24px rgba(0, 0, 0, 0.35),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.03);
-  }
-
-  .dark [data-clip-id] > [draggable]:hover {
-    box-shadow:
-      0 4px 8px rgba(0, 0, 0, 0.3),
-      0 14px 36px rgba(0, 0, 0, 0.45),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  }
-
-  /* Light theme depth */
-  [data-clip-id] > [draggable] {
-    box-shadow:
-      0 2px 4px rgba(0, 0, 0, 0.04),
-      0 8px 24px rgba(0, 0, 0, 0.08),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
-  }
-
-  [data-clip-id] > [draggable]:hover {
-    box-shadow:
-      0 4px 8px rgba(0, 0, 0, 0.06),
-      0 14px 36px rgba(0, 0, 0, 0.12),
-      inset 0 1px 0 0 rgba(255, 255, 255, 1);
-  }
-
   /* Smooth spring-like transitions */
   .transition-spring {
     transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -1651,10 +1500,6 @@
     transition: filter 0.2s ease;
   }
 
-  .sensitive-blur:hover {
-    filter: blur(0);
-  }
-
   /* Incognito mode: persistent pulsing red glow around the window edge */
   @keyframes incognito-glow {
     0%,
@@ -1695,10 +1540,12 @@
     -webkit-mask-image: linear-gradient(to right, transparent 0, black 36px);
     mask-image: linear-gradient(to right, transparent 0, black 36px);
   }
+
   .fade-x-right {
     -webkit-mask-image: linear-gradient(to right, black calc(100% - 36px), transparent 100%);
     mask-image: linear-gradient(to right, black calc(100% - 36px), transparent 100%);
   }
+
   .fade-x-both {
     -webkit-mask-image: linear-gradient(
       to right,
