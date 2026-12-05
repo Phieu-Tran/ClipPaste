@@ -102,9 +102,10 @@ pub struct SyncReport {
 ///     download+apply ops whose filename-millis is strictly greater.
 ///   - `sync_state_seen_modified` tracks the last `modifiedTime` of `sync_state.json`
 ///     we've reconciled against, so a remote compaction re-seeds every peer.
-///   - Compaction: when op files >= MAX_OPS_BEFORE_COMPACT or total size exceeds
-///     MAX_OPS_BYTES_BEFORE_COMPACT, rebuild full state and delete all op files
-///     (both new `op_*` and legacy `delta_*`).
+///   - Compaction: when op files >= MAX_OPS_BEFORE_COMPACT or their total size reaches
+///     a quarter of the state (at least MAX_OPS_BYTES_BEFORE_COMPACT) — see
+///     `should_compact` — rebuild full state and delete all op files (both new `op_*`
+///     and legacy `delta_*`), including the op uploaded in the same cycle.
 pub async fn sync_now(
     db: &Database,
     drive: &DriveClient,
@@ -288,6 +289,9 @@ pub async fn sync_now(
         || !changed_scratchpads.is_empty()
         || !tombstones.is_empty();
 
+    // The op file this cycle uploads, if any — see the compaction step below.
+    let mut uploaded_op: Option<super::drive::DriveFile> = None;
+
     if has_local_changes {
         let delta = SyncDelta {
             clips: changed_clips,
@@ -314,9 +318,11 @@ pub async fn sync_now(
             delta.clips.len(),
             delta.folders.len()
         );
-        drive
-            .create_file(&op_name, &json, "application/json")
-            .await?;
+        uploaded_op = Some(
+            drive
+                .create_file(&op_name, &json, "application/json")
+                .await?,
+        );
 
         if sync_images {
             push_new_images(db, drive, &remote_image_hashes, &mut report).await?;
@@ -326,7 +332,10 @@ pub async fn sync_now(
         report.skipped = true;
     }
 
-    // 5. Compact if the op log is getting large. Includes legacy files in the size/count check.
+    // 5. Compact if the op log is getting large. Counts legacy files and the op this
+    //    cycle just uploaded, i.e. everything that is on Drive right now.
+    let drive_size =
+        |f: &super::drive::DriveFile| f.size.as_deref().and_then(|s| s.parse::<u64>().ok());
     let total_op_count = op_files
         .iter()
         .filter(|f| f.name.starts_with(OP_PREFIX))
@@ -334,25 +343,25 @@ pub async fn sync_now(
         + legacy_files
             .iter()
             .filter(|f| f.name.starts_with(LEGACY_DELTA_PREFIX))
-            .count();
+            .count()
+        + usize::from(uploaded_op.is_some());
     let total_op_bytes: u64 = op_files
         .iter()
         .chain(legacy_files.iter())
         .filter(|f| f.name.starts_with(OP_PREFIX) || f.name.starts_with(LEGACY_DELTA_PREFIX))
-        .filter_map(|f| f.size.as_deref().and_then(|s| s.parse::<u64>().ok()))
+        .chain(uploaded_op.as_ref())
+        .filter_map(drive_size)
         .sum();
+    let state_bytes = drive_size(&state_meta).unwrap_or(0);
 
-    if total_op_count >= MAX_OPS_BEFORE_COMPACT || total_op_bytes >= MAX_OPS_BYTES_BEFORE_COMPACT {
+    if should_compact(total_op_count, total_op_bytes, state_bytes) {
         log::info!(
             "SYNC: Compacting {} op files ({} bytes) into fresh state",
             total_op_count,
             total_op_bytes
         );
-        let merged_files: Vec<super::drive::DriveFile> = op_files
-            .iter()
-            .chain(legacy_files.iter())
-            .cloned()
-            .collect();
+        let merged_files =
+            files_superseded_by_compaction(&op_files, &legacy_files, uploaded_op.as_ref());
         if let Some(new_state_meta) = compact(
             db,
             drive,
@@ -1048,6 +1057,38 @@ async fn apply_tombstones(
 
 // ── Compact: merge all deltas into full state ──
 
+/// Whether the op log on Drive is worth folding into a fresh state snapshot.
+///
+/// Compacting re-uploads the whole history and makes every other device download it
+/// again, so the byte threshold scales with the state: a fixed 2 MB made a device with
+/// a 100+ MB history re-upload all of it after any moderately large push. Ops are
+/// folded once they reach a quarter of the state (never less than
+/// `MAX_OPS_BYTES_BEFORE_COMPACT`), or once there are too many files to fetch.
+fn should_compact(op_count: usize, op_bytes: u64, state_bytes: u64) -> bool {
+    op_count >= MAX_OPS_BEFORE_COMPACT
+        || op_bytes >= MAX_OPS_BYTES_BEFORE_COMPACT.max(state_bytes / 4)
+}
+
+/// Every op file a fresh state snapshot makes redundant: the ops that were on Drive
+/// when the cycle started, plus the op this cycle uploaded itself.
+///
+/// That last one matters. The snapshot is built after the upload, so it already
+/// contains those changes; if the op stayed on Drive, a large one (≥
+/// `MAX_OPS_BYTES_BEFORE_COMPACT`) would trip the threshold again on the very next
+/// sync and force a second upload of the entire history for no new data.
+fn files_superseded_by_compaction(
+    op_files: &[super::drive::DriveFile],
+    legacy_files: &[super::drive::DriveFile],
+    uploaded_op: Option<&super::drive::DriveFile>,
+) -> Vec<super::drive::DriveFile> {
+    op_files
+        .iter()
+        .chain(legacy_files)
+        .chain(uploaded_op)
+        .cloned()
+        .collect()
+}
+
 async fn compact(
     db: &Database,
     drive: &DriveClient,
@@ -1181,4 +1222,76 @@ async fn save_setting(pool: &sqlx::SqlitePool, key: &str, value: &str) -> Result
         .execute(pool)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod compaction_tests {
+    use super::{files_superseded_by_compaction, should_compact};
+    use crate::sync::drive::DriveFile;
+
+    fn file(name: &str) -> DriveFile {
+        DriveFile {
+            id: format!("id-{name}"),
+            name: name.to_string(),
+            modified_time: None,
+            mime_type: None,
+            size: None,
+        }
+    }
+
+    /// A sync that uploads an op and then compacts must remove that op as well.
+    /// Otherwise it is still on Drive next time, and a large one triggers another
+    /// full-state upload although nothing changed.
+    #[test]
+    fn compaction_removes_the_op_uploaded_in_the_same_cycle() {
+        let ops = [file("op_other_1.json"), file("op_other_2.json")];
+        let legacy = [file("delta_old.json")];
+        let uploaded = file("op_self_3.json");
+
+        let names: Vec<String> = files_superseded_by_compaction(&ops, &legacy, Some(&uploaded))
+            .into_iter()
+            .map(|f| f.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "op_other_1.json",
+                "op_other_2.json",
+                "delta_old.json",
+                "op_self_3.json"
+            ]
+        );
+
+        // Nothing uploaded this cycle: only what was already on Drive.
+        assert_eq!(files_superseded_by_compaction(&ops, &legacy, None).len(), 3);
+    }
+
+    const MB: u64 = 1024 * 1024;
+
+    #[test]
+    fn small_state_compacts_at_the_fixed_floor() {
+        assert!(!should_compact(3, MB, 4 * MB));
+        assert!(should_compact(3, 2 * MB, 4 * MB));
+    }
+
+    /// With a 120 MB history, a 17 MB push used to force a full re-upload (2 MB limit).
+    #[test]
+    fn large_state_tolerates_ops_up_to_a_quarter_of_its_size() {
+        assert!(!should_compact(2, 17 * MB, 120 * MB));
+        assert!(!should_compact(5, 29 * MB, 120 * MB));
+        assert!(should_compact(5, 30 * MB, 120 * MB));
+    }
+
+    #[test]
+    fn many_op_files_compact_regardless_of_size() {
+        assert!(!should_compact(29, 1024, 120 * MB));
+        assert!(should_compact(30, 1024, 120 * MB));
+    }
+
+    /// Drive did not report the state size: fall back to the fixed floor.
+    #[test]
+    fn unknown_state_size_uses_the_fixed_floor() {
+        assert!(should_compact(1, 2 * MB, 0));
+        assert!(!should_compact(1, 2 * MB - 1, 0));
+    }
 }

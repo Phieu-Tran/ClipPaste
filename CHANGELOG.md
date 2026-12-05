@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.1] - 2026-12-05
+
+### Fixed
+
+- **Sync uploaded the whole history twice after a large push**: when a sync both pushed changes and compacted, the op file it had just uploaded was left on Drive. A large one (over 2 MB) then tripped the compaction threshold again on the next sync, which re-uploaded the full state — ~120 MB for a 32k-clip history — even though only a handful of clips had changed. Compaction now removes that op too.
+- **A sync could hang with no way out**: Drive requests had no timeout, so a server that stopped answering left the sync "in progress" indefinitely. Requests now time out (sized to the payload, generously for large uploads), and the "sync in progress" flag is always cleared when a sync ends, including when it is abandoned.
+
+### Changed
+
+- **Sync compacts less eagerly on large histories**: the op log is folded into a fresh state once it reaches a quarter of the state size (never less than the old 2 MB), or 30 files as before. A fixed 2 MB meant a device with a 100+ MB history re-uploaded all of it — and made every other device download it again — after any moderately large push.
+
+---
+
 ## [2.1.0] - 2026-12-05
 
 ### Fixed

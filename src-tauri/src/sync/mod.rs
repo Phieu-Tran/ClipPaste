@@ -35,7 +35,23 @@ pub fn http_client() -> reqwest::Client {
             let _ = rustls::crypto::ring::default_provider().install_default();
         }
     });
-    reqwest::Client::new()
+    // Fail fast when Google cannot be reached at all; per-request timeouts (sized to
+    // the payload) are set where the request is built.
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
+/// Clears `IS_SYNCING` when a sync ends by any route — success, error, panic, or the
+/// command future being dropped. Without it an abandoned sync left the flag set and
+/// every later attempt answered "Sync already in progress" until the app restarted.
+struct SyncingGuard;
+
+impl Drop for SyncingGuard {
+    fn drop(&mut self) {
+        IS_SYNCING.store(false, Ordering::SeqCst);
+    }
 }
 
 /// Get the current sync status from DB metadata.
@@ -325,6 +341,7 @@ pub async fn execute_sync(db: &Database) -> Result<String, String> {
     {
         return Err("Sync already in progress".into());
     }
+    let _syncing = SyncingGuard;
 
     let result: Result<String, String> = async {
         let token = get_valid_token(db).await.map_err(|e| e.to_string())?;
@@ -375,7 +392,6 @@ pub async fn execute_sync(db: &Database) -> Result<String, String> {
         let _ = save_setting(&db.pool, "sync_last_error", error).await;
     }
 
-    IS_SYNCING.store(false, Ordering::SeqCst);
     result
 }
 

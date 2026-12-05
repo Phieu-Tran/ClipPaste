@@ -11,6 +11,13 @@ const MAX_RETRIES: u32 = 3;
 /// Base delay in milliseconds for exponential backoff.
 const BASE_DELAY_MS: u64 = 1000;
 
+/// Time allowed for a request that carries no large payload (list, find, delete).
+const REQUEST_TIMEOUT_SECS: u64 = 120;
+/// Slowest transfer rate an upload is budgeted for when sizing its timeout.
+const MIN_UPLOAD_BYTES_PER_SEC: u64 = 128 * 1024;
+/// Time allowed for a download, whose size is not known up front.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
 #[derive(Debug, Deserialize)]
 struct FileList {
     files: Vec<DriveFile>,
@@ -54,6 +61,13 @@ fn compute_backoff_delay(attempt: u32, retry_after_secs: Option<u64>) -> Duratio
     let final_ms = (base_ms as i64 + jitter).max(100) as u64;
 
     Duration::from_millis(final_ms)
+}
+
+/// Upper bound for one request, so a server that stops answering cannot hang a
+/// sync forever. Uploads get extra time in proportion to their size; the bound is
+/// deliberately generous because Drive can take minutes to acknowledge a large file.
+fn request_timeout(body_len: usize) -> Duration {
+    Duration::from_secs(REQUEST_TIMEOUT_SECS + body_len as u64 / MIN_UPLOAD_BYTES_PER_SEC)
 }
 
 /// Parse the Retry-After header value as seconds.
@@ -159,6 +173,7 @@ impl DriveClient {
                         .client
                         .get(DRIVE_FILES_URL)
                         .bearer_auth(&self.access_token)
+                        .timeout(request_timeout(0))
                         .query(&[
                             ("spaces", "appDataFolder"),
                             ("q", &q),
@@ -222,6 +237,7 @@ impl DriveClient {
                 .client
                 .get(DRIVE_FILES_URL)
                 .bearer_auth(&self.access_token)
+                .timeout(request_timeout(0))
                 .query(&[
                     ("spaces", "appDataFolder"),
                     ("q", &q),
@@ -278,6 +294,7 @@ impl DriveClient {
                 .client
                 .post(DRIVE_UPLOAD_URL)
                 .bearer_auth(&self.access_token)
+                .timeout(request_timeout(body.len()))
                 .query(&[
                     ("uploadType", "multipart"),
                     ("fields", "id,name,modifiedTime,mimeType,size"),
@@ -329,6 +346,7 @@ impl DriveClient {
                 .client
                 .patch(&url)
                 .bearer_auth(&self.access_token)
+                .timeout(request_timeout(content.len()))
                 .query(&[
                     ("uploadType", "media"),
                     ("fields", "id,name,modifiedTime,mimeType,size"),
@@ -372,6 +390,7 @@ impl DriveClient {
                 .client
                 .get(&url)
                 .bearer_auth(&self.access_token)
+                .timeout(DOWNLOAD_TIMEOUT)
                 .send()
                 .await
             {
@@ -410,6 +429,7 @@ impl DriveClient {
                 .client
                 .delete(&url)
                 .bearer_auth(&self.access_token)
+                .timeout(request_timeout(0))
                 .send()
                 .await
             {
