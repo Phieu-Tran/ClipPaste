@@ -312,9 +312,13 @@ pub async fn set_data_directory(
 #[tauri::command]
 pub async fn pick_file() -> Result<String, String> {
     use std::process::Command;
+    // Every PowerShell dialog script sets [Console]::OutputEncoding to UTF-8 first.
+    // PowerShell otherwise writes the chosen path in the console's legacy code page,
+    // which mangles anything outside it ("D:\Sao lưu\Ảnh.zip" came back as
+    // "D:\Sao luu\?nh.zip"), so the file was then not found or saved elsewhere.
     #[cfg(target_os = "windows")]
     let path = {
-        let ps_script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'Executables (*.exe)|*.exe|All files (*.*)|*.*'; $null = $d.ShowDialog(); $d.FileName";
+        let ps_script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'Executables (*.exe)|*.exe|All files (*.*)|*.*'; $null = $d.ShowDialog(); $d.FileName";
         let output = Command::new("powershell")
             .args(["-NoProfile", "-Command", ps_script])
             .output()
@@ -474,7 +478,7 @@ pub async fn export_data(
     // Let user pick save location (spawn blocking to avoid Tokio stall)
     #[cfg(target_os = "windows")]
     let save_path = {
-        let ps_script = r#"Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.SaveFileDialog; $f.Filter = 'Zip Archive (*.zip)|*.zip'; $f.FileName = 'ClipPaste-backup.zip'; if ($f.ShowDialog() -eq 'OK') { $f.FileName } else { '' }"#;
+        let ps_script = r#"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.SaveFileDialog; $f.Filter = 'Zip Archive (*.zip)|*.zip'; $f.FileName = 'ClipPaste-backup.zip'; if ($f.ShowDialog() -eq 'OK') { $f.FileName } else { '' }"#;
         let output = tokio::task::spawn_blocking(move || {
             std::process::Command::new("powershell")
                 .args(["-NoProfile", "-STA", "-Command", ps_script])
@@ -523,26 +527,30 @@ pub async fn export_data(
         path
     };
 
-    // Checkpoint WAL to ensure all data is in the main DB file
-    let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-        .execute(&db.pool)
-        .await;
-
-    let data_dir = db
-        .images_dir
-        .parent()
-        .ok_or_else(|| "Cannot determine data directory".to_string())?
-        .to_path_buf();
-    let db_path = data_dir.join("clipboard.db");
     let images_dir = db.images_dir.clone();
     let save_path_clone = save_path.clone();
 
-    // Copy DB to temp file first to avoid SQLite lock conflicts
-    let temp_db = std::env::temp_dir().join("clippaste-export-temp.db");
-    std::fs::copy(&db_path, &temp_db)
-        .map_err(|e| format!("Failed to copy DB for export: {}", e))?;
+    // Snapshot the DB with VACUUM INTO: a consistent copy even while the clipboard
+    // monitor keeps writing. (Copying the live file after a checkpoint could be
+    // torn by the next checkpoint landing mid-copy.)
+    let temp_db =
+        std::env::temp_dir().join(format!("clippaste-export-{}.db", uuid::Uuid::new_v4()));
+    let snapshot = async {
+        let target = temp_db.to_string_lossy().replace('\'', "''");
+        sqlx::query(sqlx::AssertSqlSafe(format!("VACUUM INTO '{}'", target)))
+            .execute(&db.pool)
+            .await
+            .map_err(|e| format!("Failed to copy DB for export: {}", e))?;
+        strip_sync_credentials(&temp_db).await
+    }
+    .await;
+    if let Err(e) = snapshot {
+        let _ = std::fs::remove_file(&temp_db);
+        return Err(e);
+    }
 
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
+    let temp_db_cleanup = temp_db.clone();
+    let zip_result = tokio::task::spawn_blocking(move || -> Result<(), String> {
         let file = std::fs::File::create(&save_path_clone)
             .map_err(|e| format!("Failed to create zip: {}", e))?;
         let mut zip = zip::ZipWriter::new(file);
@@ -581,8 +589,11 @@ pub async fn export_data(
         zip.finish().map_err(|e| e.to_string())?;
         Ok(())
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await;
+    // The snapshot is a full copy of the history: never leave it behind in %TEMP%,
+    // also when zipping failed half way.
+    let _ = std::fs::remove_file(&temp_db_cleanup);
+    zip_result.map_err(|e| e.to_string())??;
 
     // Verify zip integrity by attempting to open and read the archive
     let verify_path = save_path.clone();
@@ -611,10 +622,78 @@ pub async fn export_data(
     Ok(save_path)
 }
 
+/// Open a database file that is not the live one (an export snapshot or an
+/// extracted backup) for a small fix-up. Rollback-journal mode keeps the result a
+/// single self-contained file — no `-wal` sibling to lose on the way into a zip.
+async fn open_detached_db(db_path: &Path) -> Result<sqlx::SqlitePool, String> {
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(db_path)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Delete);
+    sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .map_err(|e| format!("Cannot open {}: {}", db_path.display(), e))
+}
+
+/// Remove the Google OAuth tokens from an export snapshot.
+///
+/// A backup zip gets copied to places the live database never goes — a USB stick,
+/// a cloud folder, a support ticket. The refresh token in it would let whoever
+/// holds the file read and rewrite this user's synced clipboard history.
+async fn strip_sync_credentials(db_path: &Path) -> Result<(), String> {
+    let pool = open_detached_db(db_path).await?;
+    let result = async {
+        // Zero the freed cells so the values do not linger in free pages.
+        sqlx::query("PRAGMA secure_delete = ON")
+            .execute(&pool)
+            .await?;
+        sqlx::query(
+            "DELETE FROM settings WHERE key IN
+             ('sync_access_token', 'sync_refresh_token', 'sync_token_expires_at')",
+        )
+        .execute(&pool)
+        .await
+    }
+    .await;
+    pool.close().await;
+    result
+        .map(|_| ())
+        .map_err(|e| format!("Failed to prepare DB for export: {}", e))
+}
+
+/// Give an imported database its own sync identity.
+///
+/// A backup carries the `device_id` of the machine that made it. Restored on a
+/// second PC, both machines would name their uploads `op_{same id}_*` and each
+/// would skip the other's files as "my own" — sync between the two silently
+/// dropped every change. Backups from before sync existed have no `sync_meta`
+/// table; `migrate()` creates the id for those on the next start.
+async fn assign_new_device_id(db_path: &Path) {
+    let pool = match open_detached_db(db_path).await {
+        Ok(pool) => pool,
+        Err(e) => {
+            log::warn!("Import: could not open backup to reset device id: {}", e);
+            return;
+        }
+    };
+    if imported_db_table_exists(&pool, "sync_meta").await {
+        let device_id = uuid::Uuid::new_v4().to_string();
+        if let Err(e) = sqlx::query("UPDATE sync_meta SET value = ? WHERE key = 'device_id'")
+            .bind(&device_id)
+            .execute(&pool)
+            .await
+        {
+            log::warn!("Import: could not reset device id: {}", e);
+        }
+    }
+    pool.close().await;
+}
+
 async fn pick_import_zip_path() -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
-        let ps_script = r#"Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = 'Zip Archive (*.zip)|*.zip'; if ($f.ShowDialog() -eq 'OK') { $f.FileName } else { '' }"#;
+        let ps_script = r#"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = 'Zip Archive (*.zip)|*.zip'; if ($f.ShowDialog() -eq 'OK') { $f.FileName } else { '' }"#;
         let output = tokio::task::spawn_blocking(move || {
             std::process::Command::new("powershell")
                 .args(["-NoProfile", "-STA", "-Command", ps_script])
@@ -857,7 +936,7 @@ async fn imported_db_count(pool: &sqlx::SqlitePool, table: &str) -> i64 {
     }
 
     let sql = format!("SELECT COUNT(*) FROM {}", table);
-    sqlx::query_scalar::<_, i64>(&sql)
+    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.as_str()))
         .fetch_one(pool)
         .await
         .unwrap_or(0)
@@ -977,6 +1056,7 @@ pub async fn import_data(
         let _ = std::fs::remove_dir_all(&temp_dir);
         return Err(e);
     }
+    assign_new_device_id(&temp_dir.join("clipboard.db")).await;
 
     // Close the DB pool only after the backup has been extracted and validated.
     // This avoids leaving the app with a closed pool when the selected zip is invalid.
@@ -1197,7 +1277,7 @@ pub async fn get_clips_by_date(
     }
     sql.push_str(" ORDER BY created_at DESC LIMIT ? OFFSET ?");
 
-    let mut query = sqlx::query_as::<_, Clip>(&sql).bind(&date);
+    let mut query = sqlx::query_as::<_, Clip>(sqlx::AssertSqlSafe(sql.as_str())).bind(&date);
     if has_search {
         query = query.bind(format!("%{}%", search.as_ref().unwrap()));
     }

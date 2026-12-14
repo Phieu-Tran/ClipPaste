@@ -8,8 +8,6 @@ pub enum SyncError {
     DriveApi(u16, String),
     /// OAuth2 flow errors
     Auth(String),
-    /// Encryption / decryption errors
-    Encryption(String),
     /// Database errors
     Database(String),
     /// Serialization errors
@@ -30,7 +28,6 @@ impl fmt::Display for SyncError {
             SyncError::Network(msg) => write!(f, "Network error: {}", msg),
             SyncError::DriveApi(code, msg) => write!(f, "Drive API error ({}): {}", code, msg),
             SyncError::Auth(msg) => write!(f, "Auth error: {}", msg),
-            SyncError::Encryption(msg) => write!(f, "Encryption error: {}", msg),
             SyncError::Database(msg) => write!(f, "Database error: {}", msg),
             SyncError::Serialization(msg) => write!(f, "Serialization error: {}", msg),
             SyncError::Io(msg) => write!(f, "I/O error: {}", msg),

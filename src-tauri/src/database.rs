@@ -166,7 +166,7 @@ impl Database {
                 "UPDATE clips SET is_sensitive = 1 WHERE is_sensitive = 0 AND id IN ({})",
                 placeholders
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
             for id in chunk {
                 query = query.bind(id);
             }
@@ -182,7 +182,7 @@ impl Database {
                 "UPDATE clips SET is_sensitive = 0 WHERE is_sensitive = 1 AND id IN ({})",
                 placeholders
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
             for id in chunk {
                 query = query.bind(id);
             }
@@ -283,7 +283,7 @@ impl Database {
 
         let _ = std::fs::remove_file(&repaired_path);
         let repaired_sql = sqlite_string_literal(&repaired_path);
-        if let Err(e) = sqlx::query(&format!("VACUUM INTO {}", repaired_sql))
+        if let Err(e) = sqlx::query(sqlx::AssertSqlSafe(format!("VACUUM INTO {}", repaired_sql)))
             .execute(&src_pool)
             .await
         {
@@ -1482,7 +1482,9 @@ impl Database {
                     "UPDATE clips SET subtype = ? WHERE COALESCE(subtype, '') != COALESCE(?, '') AND id IN ({})",
                     placeholders
                 );
-                let mut query = sqlx::query(&sql).bind(subtype).bind(subtype);
+                let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                    .bind(subtype)
+                    .bind(subtype);
                 for id in chunk {
                     query = query.bind(id);
                 }

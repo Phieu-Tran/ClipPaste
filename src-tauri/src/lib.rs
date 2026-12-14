@@ -744,6 +744,9 @@ fn spawn_cache_loading(db: Arc<Database>) {
             db_for_cleanup.enforce_auto_delete().await;
             db_for_cleanup.enforce_image_auto_delete().await;
             db_for_cleanup.cleanup_orphan_images().await;
+            // Tombstones are otherwise only pruned during a sync, so on an install
+            // that never syncs they would pile up with every deletion.
+            let _ = sync::cleanup_tombstones(&db_for_cleanup).await;
         });
         // Rescan only when detection rules bumped — saves a full-table scan every launch.
         let stored_version: i64 = db
@@ -1017,11 +1020,34 @@ pub fn animate_window_hide(
     window: &tauri::WebviewWindow,
     on_done: Option<Box<dyn FnOnce() + Send>>,
 ) {
-    // Atomically check if false and set to true. If already true, return.
+    // Atomically check if false and set to true.
     if IS_ANIMATING
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
+        // Another show/hide is mid-flight. A bare hide can simply be dropped, but one
+        // that carries a callback cannot: the callback is the auto-paste. Choosing a
+        // clip while the window was still sliding in (hotkey, then Enter right away)
+        // used to return here — the clipboard was written, but the window stayed
+        // open and nothing was pasted. Wait for the running animation, then go on.
+        let Some(callback) = on_done else {
+            return;
+        };
+        let window = window.clone();
+        std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(600);
+            while IS_ANIMATING.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if IS_ANIMATING.load(Ordering::SeqCst) || !window.is_visible().unwrap_or(false) {
+                // Still busy after far longer than any slide takes, or the animation
+                // we waited for was itself a hide: no slide needed, just finish.
+                let _ = window.hide();
+                callback();
+            } else {
+                animate_window_hide(&window, Some(callback));
+            }
+        });
         return;
     }
 

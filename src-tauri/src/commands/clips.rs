@@ -4,7 +4,6 @@ use super::helpers::{
 };
 use crate::database::Database;
 use crate::models::{Clip, ClipboardItem};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
@@ -199,7 +198,7 @@ pub async fn get_clips(
                     LIMIT ? OFFSET ?
                 "#
                 );
-                sqlx::query_as(&sql)
+                sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
                     .bind(numeric_id)
                     .bind(limit)
                     .bind(offset)
@@ -307,7 +306,7 @@ pub async fn get_clips_by_type_filter(
     }
     sql.push_str(" LIMIT ? OFFSET ?");
 
-    let mut query = sqlx::query_as::<_, Clip>(&sql);
+    let mut query = sqlx::query_as::<_, Clip>(sqlx::AssertSqlSafe(sql.as_str()));
     if let Some(subtype) = subtype_param {
         query = query.bind(subtype);
     }
@@ -385,12 +384,10 @@ pub async fn get_library_clips(
 
     match date_filter.as_deref().unwrap_or("all") {
         "today" => sql.push_str(" AND date(created_at, 'localtime') = date('now', 'localtime')"),
-        "7d" => {
-            sql.push_str(" AND datetime(created_at) >= datetime('now', 'localtime', '-7 days')");
-        }
-        "30d" => {
-            sql.push_str(" AND datetime(created_at) >= datetime('now', 'localtime', '-30 days')");
-        }
+        // created_at is UTC, so compare against UTC "now". (With 'localtime' the
+        // window was shifted by the UTC offset — 7 hours short in UTC+7.)
+        "7d" => sql.push_str(" AND datetime(created_at) >= datetime('now', '-7 days')"),
+        "30d" => sql.push_str(" AND datetime(created_at) >= datetime('now', '-30 days')"),
         "all" => {}
         _ => return Err("Invalid date filter".to_string()),
     }
@@ -439,7 +436,7 @@ pub async fn get_library_clips(
     sql.push_str(order_by);
     sql.push_str(" LIMIT ? OFFSET ?");
 
-    let mut db_query = sqlx::query_as::<_, Clip>(&sql);
+    let mut db_query = sqlx::query_as::<_, Clip>(sqlx::AssertSqlSafe(sql.as_str()));
     if let Some(subtype) = subtype_bind {
         db_query = db_query.bind(subtype);
     }
@@ -597,7 +594,7 @@ pub async fn save_clip_image_as(
     let save_path = {
         let default_name = filename.replace('\'', "''");
         let ps_script = format!(
-            "Add-Type -AssemblyName System.Windows.Forms; \
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \
              $f = New-Object System.Windows.Forms.SaveFileDialog; \
              $f.Filter = 'PNG Image (*.png)|*.png|All files (*.*)|*.*'; \
              $f.FileName = '{}'; \
@@ -696,12 +693,12 @@ async fn fetch_clip_for_clipboard(
 }
 
 fn batch_content_hash(clips: &[Clip]) -> String {
-    let mut hasher = Sha256::new();
+    let mut joined = Vec::new();
     for clip in clips {
-        hasher.update(clip.content_hash.as_bytes());
-        hasher.update([0]);
+        joined.extend_from_slice(clip.content_hash.as_bytes());
+        joined.push(0);
     }
-    format!("{:x}", hasher.finalize())
+    crate::clipboard::calculate_hash(&joined)
 }
 
 fn image_paths_for_clips(
@@ -733,7 +730,7 @@ async fn mark_clips_pasted(pool: &sqlx::SqlitePool, uuids: &[String]) {
         "UPDATE clips SET created_at = CURRENT_TIMESTAMP, last_pasted_at = CURRENT_TIMESTAMP, paste_count = paste_count + 1, updated_at = CURRENT_TIMESTAMP WHERE uuid IN ({})",
         placeholders
     );
-    let mut query = sqlx::query(&sql);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
     for uuid in uuids {
         query = query.bind(uuid);
     }
@@ -870,9 +867,7 @@ pub async fn paste_clips(
             .map(|clip| String::from_utf8_lossy(&clip.content).into_owned())
             .collect::<Vec<_>>()
             .join("\n");
-        let mut hasher = Sha256::new();
-        hasher.update(content.as_bytes());
-        let content_hash = format!("{:x}", hasher.finalize());
+        let content_hash = crate::clipboard::calculate_hash(content.as_bytes());
 
         clipboard_write_text(&app, &content, &content_hash).await?;
         mark_clips_pasted(pool, &uuids).await;
@@ -932,9 +927,7 @@ pub async fn paste_text(
     window: tauri::WebviewWindow,
     _db: tauri::State<'_, Arc<Database>>,
 ) -> Result<(), String> {
-    let mut hasher = Sha256::new();
-    hasher.update(content.as_bytes());
-    let content_hash = format!("{:x}", hasher.finalize());
+    let content_hash = crate::clipboard::calculate_hash(content.as_bytes());
 
     clipboard_write_text(&app, &content, &content_hash).await?;
 
@@ -1199,7 +1192,7 @@ async fn search_clips_cache(
              FROM clips WHERE uuid IN ({})",
             placeholders
         );
-        let mut q = sqlx::query_as::<_, Clip>(&sql);
+        let mut q = sqlx::query_as::<_, Clip>(sqlx::AssertSqlSafe(sql.as_str()));
         for uuid in &matched {
             q = q.bind(uuid);
         }
@@ -1269,7 +1262,7 @@ async fn search_clips_filtered_sql(
           LIMIT ? OFFSET ?",
     );
 
-    let mut query = sqlx::query_as::<_, Clip>(&sql);
+    let mut query = sqlx::query_as::<_, Clip>(sqlx::AssertSqlSafe(sql.as_str()));
     if let Some(subtype) = subtype_bind {
         query = query.bind(subtype);
     }
@@ -1342,7 +1335,7 @@ async fn search_clips_fts(
           LIMIT ? OFFSET ?",
     );
 
-    let mut query = sqlx::query_as::<_, Clip>(&sql).bind(match_query);
+    let mut query = sqlx::query_as::<_, Clip>(sqlx::AssertSqlSafe(sql.as_str())).bind(match_query);
     if let Some(subtype) = subtype_bind {
         query = query.bind(subtype);
     }
@@ -1383,7 +1376,8 @@ async fn fts_match_uuids(
         sql.push_str(" AND c.folder_id = ?");
     }
 
-    let mut query = sqlx::query_scalar::<_, String>(&sql).bind(match_query);
+    let mut query =
+        sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql.as_str())).bind(match_query);
     if let Some(fid) = folder_filter {
         query = query.bind(fid);
     }
@@ -1804,7 +1798,7 @@ pub async fn bulk_delete_clips(
         "SELECT clip_type, content FROM clips WHERE uuid IN ({}) AND clip_type = 'image'",
         placeholders
     );
-    let mut q = sqlx::query_as::<_, (String, Vec<u8>)>(&sql);
+    let mut q = sqlx::query_as::<_, (String, Vec<u8>)>(sqlx::AssertSqlSafe(sql.as_str()));
     for id in &ids {
         q = q.bind(id);
     }
@@ -1812,7 +1806,7 @@ pub async fn bulk_delete_clips(
 
     // Delete all clips
     let del_sql = format!("DELETE FROM clips WHERE uuid IN ({})", placeholders);
-    let mut dq = sqlx::query(&del_sql);
+    let mut dq = sqlx::query(sqlx::AssertSqlSafe(del_sql.as_str()));
     for id in &ids {
         dq = dq.bind(id);
     }
@@ -1855,7 +1849,7 @@ pub async fn bulk_move_clips(
         "UPDATE clips SET folder_id = ?, updated_at = CURRENT_TIMESTAMP WHERE uuid IN ({})",
         placeholders
     );
-    let mut q = sqlx::query(&sql).bind(folder_id_num);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).bind(folder_id_num);
     for id in &ids {
         q = q.bind(id);
     }
@@ -1891,7 +1885,7 @@ pub async fn bulk_set_pin(
         "UPDATE clips SET is_pinned = ?, updated_at = CURRENT_TIMESTAMP WHERE uuid IN ({})",
         placeholders
     );
-    let mut q = sqlx::query(&sql).bind(pinned);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).bind(pinned);
     for id in &ids {
         q = q.bind(id);
     }

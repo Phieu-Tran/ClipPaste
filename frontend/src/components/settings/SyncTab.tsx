@@ -22,11 +22,11 @@ import { cmd } from '../../commands';
 import { SyncSettings, SyncStatus } from '../../types';
 
 const INTERVAL_OPTIONS = [
-  { value: 60, label: '1 minute' },
-  { value: 300, label: '5 minutes' },
-  { value: 900, label: '15 minutes' },
-  { value: 1800, label: '30 minutes' },
-  { value: 3600, label: '1 hour' },
+  { value: 60, labelKey: 'sync.intervalMinutes', count: 1 },
+  { value: 300, labelKey: 'sync.intervalMinutes', count: 5 },
+  { value: 900, labelKey: 'sync.intervalMinutes', count: 15 },
+  { value: 1800, labelKey: 'sync.intervalMinutes', count: 30 },
+  { value: 3600, labelKey: 'sync.intervalHours', count: 1 },
 ];
 
 export function SyncTab() {
@@ -365,7 +365,7 @@ export function SyncTab() {
                 >
                   {INTERVAL_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                      {t(opt.labelKey, { count: opt.count })}
                     </option>
                   ))}
                 </select>

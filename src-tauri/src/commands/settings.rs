@@ -369,6 +369,18 @@ pub async fn cleanup_old_image_clips(
     db: tauri::State<'_, Arc<Database>>,
 ) -> Result<u64, String> {
     let days = days.clamp(1, 3650);
+    // A cleanup the user runs by hand is a deletion like any other, so it syncs.
+    // (The automatic retention limits use the same DB function without this: they
+    // are this device's own setting and stay local.) Same condition as the DELETE
+    // in `delete_old_image_clips`.
+    crate::sync::tombstone_clips_where(
+        &db.pool,
+        "clip_type = 'image' AND folder_id IS NULL AND is_pinned = 0
+         AND created_at < datetime('now', '-' || ? || ' days')",
+        Some(days),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(db.delete_old_image_clips(days).await)
 }
 
@@ -387,6 +399,15 @@ pub async fn cleanup_old_clips(
     db: tauri::State<'_, Arc<Database>>,
 ) -> Result<u64, String> {
     let days = days.clamp(1, 3650);
+    // Synced, like `cleanup_old_image_clips`. Same condition as `delete_old_clips`.
+    crate::sync::tombstone_clips_where(
+        &db.pool,
+        "clip_type != 'image' AND folder_id IS NULL AND is_pinned = 0
+         AND created_at < datetime('now', '-' || ? || ' days')",
+        Some(days),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(db.delete_old_clips(days).await)
 }
 
@@ -439,18 +460,22 @@ pub async fn clear_all_clips(
         "SELECT content FROM clips WHERE folder_id IS NULL AND is_pinned = 0 AND clip_type = 'image'"
     ).fetch_all(pool).await.map_err(|e| e.to_string())?;
     for (content,) in &image_clips {
-        let filename = String::from_utf8_lossy(content).into_owned();
-        let image_path = db.images_dir.join(&filename);
-        if image_path.exists() {
-            let _ = std::fs::remove_file(&image_path);
-        }
+        db.remove_image_and_thumb(&String::from_utf8_lossy(content));
     }
 
-    // Protect pinned clips from bulk clear
-    sqlx::query("DELETE FROM clips WHERE folder_id IS NULL AND is_pinned = 0")
-        .execute(pool)
+    // Protect pinned clips from bulk clear. The tombstones make the clear reach the
+    // other synced devices; without them those devices kept everything, and handed
+    // it all back to this one the next time one of them wrote a snapshot.
+    const UNPROTECTED: &str = "folder_id IS NULL AND is_pinned = 0";
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    crate::sync::tombstone_clips_where(&mut *tx, UNPROTECTED, None)
         .await
         .map_err(|e| e.to_string())?;
+    sqlx::query("DELETE FROM clips WHERE folder_id IS NULL AND is_pinned = 0")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
 
     // Rebuild in-memory search cache (deleted clips must be removed)
     crate::clipboard::load_search_cache(pool).await;
@@ -468,7 +493,19 @@ pub async fn clear_all_clips(
 pub async fn remove_duplicate_clips(db: tauri::State<'_, Arc<Database>>) -> Result<i64, String> {
     let pool = &db.pool;
 
-    // Only remove duplicates from unprotected clips (not in folder, not pinned)
+    // Only remove duplicates from unprotected clips (not in folder, not pinned).
+    // Tombstoned first so the removal syncs — see `clear_all_clips`.
+    const DUPLICATES: &str = "folder_id IS NULL AND is_pinned = 0
+        AND id NOT IN (
+            SELECT MIN(id)
+            FROM clips
+            WHERE folder_id IS NULL AND is_pinned = 0
+            GROUP BY content_hash
+        )";
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    crate::sync::tombstone_clips_where(&mut *tx, DUPLICATES, None)
+        .await
+        .map_err(|e| e.to_string())?;
     let result = sqlx::query(
         r#"
         DELETE FROM clips
@@ -481,9 +518,10 @@ pub async fn remove_duplicate_clips(db: tauri::State<'_, Arc<Database>>) -> Resu
         )
     "#,
     )
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
 
     // Rebuild in-memory search cache (deleted duplicates must be removed)
     if result.rows_affected() > 0 {

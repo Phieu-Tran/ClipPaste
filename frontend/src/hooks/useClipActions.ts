@@ -5,6 +5,9 @@ import { cacheIcons, stripIcons } from '../iconCache';
 import { evictClipImageDataUrl } from '../imageQueue';
 import { toast } from 'sonner';
 import { cmd } from '../commands';
+// i18n.t rather than useTranslation: these handlers are plain closures, and a
+// toast should use the language current when it fires.
+import i18n from '../i18n';
 
 interface UseClipActionsOpts {
   clips: AppClipboardItem[];
@@ -104,7 +107,10 @@ export function useClipActions(opts: UseClipActionsOpts) {
           setClips(stripped);
         }
 
-        setHasMore(data.length === PAGE_SIZE);
+        // Stop at the in-memory cap too: past it every extra page is sliced away
+        // again, the list never grows, and the scroll-end trigger kept re-fetching
+        // the same page for as long as the user stayed at the end.
+        setHasMore(data.length === PAGE_SIZE && currentOffset + data.length < MAX_CLIPS_IN_STATE);
       } catch (error) {
         console.error('Failed to load clips:', error);
       } finally {
@@ -127,10 +133,10 @@ export function useClipActions(opts: UseClipActionsOpts) {
       setSelectedClipId(null);
       loadFolders();
       refreshTotalCount();
-      toast.success('Clip deleted');
+      toast.success(i18n.t('folders.clipDeleted'));
     } catch (error) {
       console.error('Failed to delete clip:', error);
-      toast.error('Failed to delete clip');
+      toast.error(i18n.t('toast.clipDeleteFailed'));
     } finally {
       isDeletingRef.current = false;
     }
@@ -138,13 +144,13 @@ export function useClipActions(opts: UseClipActionsOpts) {
 
   const handleDelete = async (clipId: string | null) => {
     if (!clipId) return;
-    toast('Delete this clip?', {
+    toast(i18n.t('toast.deleteClipConfirm'), {
       action: {
-        label: 'Delete',
+        label: i18n.t('common.delete'),
         onClick: () => doDelete(clipId),
       },
       cancel: {
-        label: 'Cancel',
+        label: i18n.t('common.cancel'),
         onClick: () => {},
       },
       duration: TIMING.DELETE_TOAST,
@@ -157,7 +163,7 @@ export function useClipActions(opts: UseClipActionsOpts) {
       await cmd.pasteClip(clipId);
     } catch (error) {
       console.error('Failed to paste clip:', error);
-      toast.error('Failed to paste clip');
+      toast.error(i18n.t('batch.pasteFailed'));
     }
   };
 
@@ -165,11 +171,11 @@ export function useClipActions(opts: UseClipActionsOpts) {
     try {
       // Backend handles both text and image clipboard writes
       await cmd.copyClip(clipId);
-      toast.success('Copied to clipboard');
+      toast.success(i18n.t('toast.copied'));
       return true;
     } catch (error) {
       console.error('Failed to copy clip:', error);
-      toast.error('Failed to copy');
+      toast.error(i18n.t('toast.copyFailed'));
       return false;
     }
   };
@@ -178,12 +184,12 @@ export function useClipActions(opts: UseClipActionsOpts) {
     try {
       const isPinned = await cmd.togglePin(clipId);
       setClips((prev) => prev.map((c) => (c.id === clipId ? { ...c, is_pinned: isPinned } : c)));
-      toast.success(isPinned ? 'Pinned' : 'Unpinned');
+      toast.success(i18n.t(isPinned ? 'toast.pinned' : 'toast.unpinned'));
       // Reload to re-sort pinned items to top
       refreshCurrentFolder();
     } catch (error) {
       console.error('Failed to toggle pin:', error);
-      toast.error('Failed to pin clip');
+      toast.error(i18n.t('toast.pinFailed'));
     }
   };
 
@@ -204,7 +210,7 @@ export function useClipActions(opts: UseClipActionsOpts) {
         await cmd.pasteText(editedText);
       } catch (error) {
         console.error('Failed to paste edited text:', error);
-        toast.error('Failed to paste');
+        toast.error(i18n.t('batch.pasteFailed'));
       }
     },
     [setEditingClip]
@@ -217,7 +223,7 @@ export function useClipActions(opts: UseClipActionsOpts) {
       await cmd.pasteText(clip.content);
     } catch (error) {
       console.error('Failed to paste as plain text:', error);
-      toast.error('Failed to paste');
+      toast.error(i18n.t('batch.pasteFailed'));
     }
   }, []);
 
@@ -236,10 +242,10 @@ export function useClipActions(opts: UseClipActionsOpts) {
       try {
         await cmd.updateNote(clipId, note);
         setClips((prev) => prev.map((c) => (c.id === clipId ? { ...c, note } : c)));
-        toast.success(note ? 'Note saved' : 'Note removed');
+        toast.success(i18n.t(note ? 'toast.noteSaved' : 'toast.noteRemoved'));
       } catch (error) {
         console.error('Failed to update note:', error);
-        toast.error('Failed to save note');
+        toast.error(i18n.t('toast.noteSaveFailed'));
       }
     },
     [setClips, setNoteModalClipId]
@@ -252,10 +258,10 @@ export function useClipActions(opts: UseClipActionsOpts) {
         setClips((prev) =>
           prev.map((clip) => (clip.id === clipId ? { ...clip, is_sensitive: nextValue } : clip))
         );
-        toast.success(nextValue ? 'Marked sensitive' : 'Marked not sensitive');
+        toast.success(i18n.t(nextValue ? 'toast.markedSensitive' : 'toast.markedNotSensitive'));
       } catch (error) {
         console.error('Failed to update sensitive flag:', error);
-        toast.error('Failed to update sensitive flag');
+        toast.error(i18n.t('toast.sensitiveFailed'));
       }
     },
     [setClips]

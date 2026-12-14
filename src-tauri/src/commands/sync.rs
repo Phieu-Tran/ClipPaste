@@ -3,6 +3,17 @@ use crate::sync;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
+/// Account the sync cursors below were built against (survives a disconnect).
+const CURSOR_ACCOUNT_KEY: &str = "sync_cursor_account";
+/// Per-account sync progress; see `sync::protocol::sync_now`.
+const SYNC_CURSOR_KEYS: &[&str] = &[
+    "sync_push_base_at",
+    "sync_ops_cursor_ms",
+    "sync_applied_ops",
+    "sync_state_seen_modified",
+    "sync_last_sync_at",
+];
+
 #[tauri::command]
 pub async fn get_sync_status(
     db: tauri::State<'_, Arc<Database>>,
@@ -40,8 +51,29 @@ pub async fn gdrive_authorize(
     })?;
     log::info!("SYNC: Authorization successful for {}", email);
 
-    // Save tokens to DB
     let pool = &db.pool;
+
+    // The sync cursors (push watermark, op cursor, last seen state) describe what
+    // this device has exchanged with one particular account's Drive. Carried over
+    // to a different account they made everything older than the last sync look
+    // "already uploaded", so the new account never received it.
+    let previous_account = match db.get_setting(CURSOR_ACCOUNT_KEY).await {
+        Ok(Some(account)) => Some(account),
+        _ => db.get_setting("sync_email").await.ok().flatten(),
+    };
+    if previous_account.is_some_and(|account| !account.eq_ignore_ascii_case(&email)) {
+        log::info!("SYNC: Connected a different account, resetting sync cursors");
+        for key in SYNC_CURSOR_KEYS {
+            sqlx::query("DELETE FROM settings WHERE key = ?")
+                .bind(key)
+                .execute(pool)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    save_setting(pool, CURSOR_ACCOUNT_KEY, &email).await?;
+
+    // Save tokens to DB
     save_setting(pool, "sync_access_token", &tokens.access_token).await?;
     save_setting(pool, "sync_refresh_token", &tokens.refresh_token).await?;
     save_setting(
@@ -70,7 +102,14 @@ pub async fn gdrive_disconnect(
         sync::oauth::revoke_token(&token).await.ok();
     }
 
-    // Clear all sync settings
+    // Remember which account the sync cursors belong to; `gdrive_authorize` resets
+    // them if a different account is connected next.
+    if let Ok(Some(email)) = db.get_setting("sync_email").await {
+        save_setting(pool, CURSOR_ACCOUNT_KEY, &email).await?;
+    }
+
+    // Clear all sync settings. With `sync_enabled` gone the background task idles
+    // on its own.
     for key in &[
         "sync_access_token",
         "sync_refresh_token",
@@ -86,9 +125,6 @@ pub async fn gdrive_disconnect(
             .execute(pool)
             .await;
     }
-
-    // Stop auto-sync
-    sync::stop_auto_sync();
 
     let _ = app.emit("sync-status-changed", ());
 

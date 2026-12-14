@@ -3,6 +3,7 @@ import { FolderItem } from '../types';
 import { toast } from 'sonner';
 import { cmd } from '../commands';
 import { DEBOUNCE } from '../constants';
+import i18n from '../i18n';
 
 interface UseFolderActionsOpts {
   selectedFolder: string | null;
@@ -52,10 +53,10 @@ export function useFolderActions(opts: UseFolderActionsOpts) {
       }
       await loadFolders();
       refreshTotalCount();
-      toast.success('Folder deleted');
+      toast.success(i18n.t('folders.deleted'));
     } catch (error) {
       console.error('Failed to delete folder:', error);
-      toast.error('Failed to delete folder');
+      toast.error(i18n.t('toast.folderDeleteFailed'));
     }
   };
 

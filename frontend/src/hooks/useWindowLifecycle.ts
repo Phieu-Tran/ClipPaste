@@ -2,25 +2,13 @@ import i18n, { setLanguage } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { ClipboardItem as AppClipboardItem, Settings } from '../types';
+import { Settings } from '../types';
 import { toast } from 'sonner';
 import { cmd } from '../commands';
 
 interface UseWindowLifecycleOptions {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
-  selectedFolderRef: React.MutableRefObject<string | null>;
-  loadClipsRef: React.MutableRefObject<
-    (
-      folderId: string | null,
-      append?: boolean,
-      searchOverride?: string,
-      typeFilter?: string | null
-    ) => void
-  >;
   debouncedFolderRefreshRef: React.MutableRefObject<() => void>;
-  setClips: React.Dispatch<React.SetStateAction<AppClipboardItem[]>>;
-  setHasMore: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsLoading: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedClipId: React.Dispatch<React.SetStateAction<string | null>>;
   setSelectedClipIds: React.Dispatch<React.SetStateAction<Set<string>>>;
   setPreviewFolder: (folder: string | null | undefined) => void;
@@ -34,12 +22,7 @@ interface UseWindowLifecycleOptions {
 export function useWindowLifecycle(opts: UseWindowLifecycleOptions) {
   const {
     searchInputRef,
-    selectedFolderRef,
-    loadClipsRef,
     debouncedFolderRefreshRef,
-    setClips,
-    setHasMore,
-    setIsLoading,
     setSelectedClipId,
     setSelectedClipIds,
     setPreviewFolder,
@@ -52,6 +35,9 @@ export function useWindowLifecycle(opts: UseWindowLifecycleOptions) {
 
   const [windowFocusCount, setWindowFocusCount] = useState(0);
   const appWindow = getCurrentWindow();
+  // Reloads the current view (folder + search + type filter). App keeps it pointed
+  // at the latest closure; the listeners below subscribe once and call through it.
+  const refreshCurrentFolderRef = useRef<() => void>(() => {});
 
   // Load initial settings + listen for settings-changed
   useEffect(() => {
@@ -101,25 +87,13 @@ export function useWindowLifecycle(opts: UseWindowLifecycleOptions) {
         // Search is only cleared explicitly via Esc key
         setPreviewFolder(undefined);
         setWindowFocusCount((c) => c + 1);
-        // Reload clips (respecting current search query if any)
-        const currentSearch = searchInputRef.current?.value || '';
-        if (!selectedFolderRef.current && !currentSearch) {
-          cmd
-            .getInitialState()
-            .then((state) => {
-              setClips(state.clips);
-              setHasMore(state.clips.length === 20);
-              setIsLoading(false);
-              if (state.folders) {
-                debouncedFolderRefreshRef.current();
-              }
-            })
-            .catch(() => {
-              loadClipsRef.current(null, false, '');
-            });
-        } else {
-          loadClipsRef.current(selectedFolderRef.current, false, currentSearch);
-        }
+        // Reload the list exactly as it is configured right now: folder, search
+        // text and type filter. (This used to call get_initial_state without its
+        // required `limit` argument — a call that always failed — and then fell
+        // back to a reload that dropped the type filter, so reopening the window
+        // with e.g. "Images" selected listed every clip under an active chip.)
+        refreshCurrentFolderRef.current();
+        debouncedFolderRefreshRef.current();
       }, 150);
     });
     return () => {
@@ -136,8 +110,6 @@ export function useWindowLifecycle(opts: UseWindowLifecycleOptions) {
   }, [windowFocusCount, searchInputRef]);
 
   // Subscribe ONCE to clipboard-change — uses refs so the callback is always fresh without re-subscribing
-  const refreshCurrentFolderRef = useRef<() => void>(() => {});
-
   useEffect(() => {
     const unlistenClipboard = listen<{ clip_type?: string }>('clipboard-change', (event) => {
       refreshCurrentFolderRef.current();

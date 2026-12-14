@@ -733,76 +733,72 @@ async fn process_clipboard_change(
     let mut clip_subtype: Option<String> = None;
     let mut found_content = false;
 
-    // Try Image
+    // Image bytes waiting to be written to the images folder. Held back until the
+    // ignored-app / ghost-clip checks below have passed: the file used to be saved
+    // first, so a screenshot copied from an ignored app (a password manager, say)
+    // was left on disk even though no clip was ever recorded for it.
+    let mut pending_image: Option<Vec<u8>> = None;
+
+    // Read both representations before choosing one. Many apps put an image *and*
+    // text on the clipboard for the same copy — see `prefers_text_over_image`.
+    let mut image: Option<(Vec<u8>, u32, u32)> = None;
     if let Ok(read_image_result) = read_image(app.clone(), None).await {
-        if let Ok(bytes) = std::fs::read(&read_image_result.path) {
-            if let Ok(reader) =
-                image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format()
-            {
-                if let Ok((width, height)) = reader.into_dimensions() {
-                    let size_bytes = bytes.len();
+        let read_result = std::fs::read(&read_image_result.path);
+        // The plugin's temp file is ours to clean up, whatever happens next.
+        let _ = std::fs::remove_file(&read_image_result.path);
 
-                    clip_hash = calculate_hash(&bytes);
-
-                    // Save image to disk: {images_dir}/{hash}.png
-                    let filename = format!("{}.png", clip_hash);
-                    let image_file_path = db.image_path(&filename);
-                    if !image_file_path.exists() {
-                        if let Err(e) = std::fs::write(&image_file_path, &bytes) {
-                            log::error!("CLIPBOARD: Failed to save image to disk: {}", e);
-                            let _ = std::fs::remove_file(read_image_result.path);
-                            return;
-                        }
-                    }
-
-                    // Generate and save thumbnail as {hash}_thumb.jpg
-                    let thumb_filename = format!("{}_thumb.jpg", clip_hash);
-                    let thumb_path = db.image_path(&thumb_filename);
-                    if !thumb_path.exists() {
-                        if let Some(thumb_bytes) = generate_thumbnail(&bytes) {
-                            if let Err(e) = std::fs::write(&thumb_path, &thumb_bytes) {
-                                log::warn!("CLIPBOARD: Failed to save thumbnail: {}", e);
-                            }
-                        }
-                    }
-
-                    // Store just the filename in content (not the raw blob)
-                    clip_content = filename.as_bytes().to_vec();
-                    clip_type = "image";
-                    clip_preview = "[Image]".to_string();
-                    metadata = serde_json::json!({
-                        "width": width,
-                        "height": height,
-                        "format": "png",
-                        "size_bytes": size_bytes
-                    })
-                    .to_string();
-                    found_content = true;
-
-                    // Clean up the temp file from clipboard plugin
-                    let _ = std::fs::remove_file(read_image_result.path);
-                }
+        if let Ok(bytes) = read_result {
+            let dimensions = image::ImageReader::new(std::io::Cursor::new(&bytes))
+                .with_guessed_format()
+                .ok()
+                .and_then(|reader| reader.into_dimensions().ok());
+            if let Some((width, height)) = dimensions {
+                image = Some((bytes, width, height));
             }
         }
     }
 
-    if !found_content {
-        // Try Text
-        if let Ok(text) = read_text().await {
-            if let Some((content, preview, subtype)) = prepare_text_clip(&text) {
-                clip_content = content;
-                clip_hash = calculate_hash(&clip_content);
-                clip_type = "text";
-                clip_preview = preview;
-                clip_subtype = subtype;
-                found_content = true;
-                log::trace!(
-                    "CLIPBOARD: Found text ({} chars, subtype: {:?})",
-                    clip_preview.len(),
-                    clip_subtype
-                );
-            }
+    let text = read_text()
+        .await
+        .ok()
+        .filter(|text| !text.trim().is_empty());
+
+    let use_text = match (&image, &text) {
+        (Some(_), Some(text)) => prefers_text_over_image(text, clipboard_has_tabular_data()),
+        (None, Some(_)) => true,
+        _ => false,
+    };
+
+    if use_text {
+        if let Some((content, preview, subtype)) = text.as_deref().and_then(prepare_text_clip) {
+            clip_content = content;
+            clip_hash = calculate_hash(&clip_content);
+            clip_type = "text";
+            clip_preview = preview;
+            clip_subtype = subtype;
+            found_content = true;
+            log::trace!(
+                "CLIPBOARD: Found text ({} chars, subtype: {:?})",
+                clip_preview.len(),
+                clip_subtype
+            );
         }
+    } else if let Some((bytes, width, height)) = image {
+        clip_hash = calculate_hash(&bytes);
+
+        // Store just the filename in content (not the raw blob)
+        clip_content = format!("{}.png", clip_hash).into_bytes();
+        clip_type = "image";
+        clip_preview = "[Image]".to_string();
+        metadata = serde_json::json!({
+            "width": width,
+            "height": height,
+            "format": "png",
+            "size_bytes": bytes.len()
+        })
+        .to_string();
+        found_content = true;
+        pending_image = Some(bytes);
     }
 
     if !found_content {
@@ -870,6 +866,14 @@ async fn process_clipboard_change(
                 "CLIPBOARD: Ignoring content from ignored app (name match): {}",
                 app_name
             );
+            return;
+        }
+    }
+
+    // The clip is going to be recorded: now the image may go to disk.
+    if let Some(bytes) = &pending_image {
+        if let Err(e) = save_image_files(&db, &clip_hash, bytes) {
+            log::error!("CLIPBOARD: Failed to save image to disk: {}", e);
             return;
         }
     }
@@ -995,14 +999,101 @@ async fn process_clipboard_change(
     }
 }
 
+/// Decide what to keep when one copy put both an image and text on the clipboard.
+///
+/// Spreadsheets, OneNote and presentation tools add a rendered picture of the
+/// selection next to its text, and the picture used to win: copying an Excel cell
+/// stored an image of the cell. The text is what the user copied, so text wins —
+/// except when the text only *points at* the image, which is what browsers do for
+/// "Copy image" (Firefox adds the image URL as text). With spreadsheet formats on
+/// the clipboard the text always wins, even if the cell holds nothing but a URL.
+fn prefers_text_over_image(text: &str, clipboard_is_tabular: bool) -> bool {
+    clipboard_is_tabular || !is_lone_image_reference(text)
+}
+
+/// A single URL, or a single path to an image file, with nothing else around it.
+fn is_lone_image_reference(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || text.contains(char::is_whitespace) {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    ["http://", "https://", "data:", "blob:", "file:"]
+        .iter()
+        .any(|scheme| lower.starts_with(scheme))
+        || [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg"]
+            .iter()
+            .any(|extension| lower.ends_with(extension))
+}
+
+/// True when the clipboard also carries a spreadsheet interchange format (SYLK or
+/// DIF — Excel and LibreOffice Calc both offer them for a copied cell range).
+#[cfg(target_os = "windows")]
+fn clipboard_has_tabular_data() -> bool {
+    use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
+    // Standard clipboard formats (winuser.h).
+    const CF_SYLK: u32 = 4;
+    const CF_DIF: u32 = 5;
+    unsafe {
+        IsClipboardFormatAvailable(CF_SYLK).is_ok() || IsClipboardFormatAvailable(CF_DIF).is_ok()
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn clipboard_has_tabular_data() -> bool {
+    false
+}
+
+/// Write a captured image as `{hash}.png` plus its `{hash}_thumb.jpg` thumbnail.
+/// Files that already exist are left alone (same hash, same content).
+fn save_image_files(db: &Database, hash: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let image_path = db.image_path(&format!("{}.png", hash));
+    if !image_path.exists() {
+        std::fs::write(&image_path, bytes)?;
+    }
+
+    let thumb_path = db.image_path(&format!("{}_thumb.jpg", hash));
+    if !thumb_path.exists() {
+        if let Some(thumb_bytes) = generate_thumbnail(bytes) {
+            if let Err(e) = std::fs::write(&thumb_path, &thumb_bytes) {
+                log::warn!("CLIPBOARD: Failed to save thumbnail: {}", e);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Lowercase hex SHA-256 of `content`. The result is persisted (`content_hash`,
+/// image file names), so its format must never change.
 pub fn calculate_hash(content: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(content);
-    let result = hasher.finalize();
-    format!("{:x}", result)
+    use std::fmt::Write as _;
+    let digest = Sha256::digest(content);
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        let _ = write!(hex, "{:02x}", byte);
+    }
+    hex
 }
 
 // ========== PLATFORM-SPECIFIC: Source app detection ==========
+
+/// Closes a handle from `OpenProcess` when it goes out of scope.
+///
+/// The `windows` crate's `HANDLE` is a plain value with no destructor. The two
+/// lookups below used to leave theirs open — one per clipboard event and one per
+/// hotkey press — which slowly piles up kernel handles in a tray app that runs for
+/// weeks, and keeps the process objects of long-closed apps alive.
+#[cfg(target_os = "windows")]
+struct ProcessHandleGuard(windows::Win32::Foundation::HANDLE);
+
+#[cfg(target_os = "windows")]
+impl Drop for ProcessHandleGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
 
 /// Read the current foreground window's app info (name + exe + full path).
 /// Used by the settings "target app" picker, not by clipboard capture.
@@ -1027,6 +1118,7 @@ pub fn get_foreground_app_info() -> Option<crate::commands::settings::PickedApp>
             process_id,
         )
         .ok()?;
+        let _close_on_return = ProcessHandleGuard(process_handle);
 
         let mut name_buf = [0u16; MAX_PATH as usize];
         let name_size = GetModuleBaseNameW(process_handle, None, &mut name_buf);
@@ -1175,7 +1267,7 @@ pub fn restore_prev_foreground() -> bool {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, GetForegroundWindow, IsWindow, SetForegroundWindow, ShowWindow,
+        BringWindowToTop, GetForegroundWindow, IsIconic, IsWindow, SetForegroundWindow, ShowWindow,
         SW_RESTORE,
     };
 
@@ -1233,7 +1325,11 @@ pub fn restore_prev_foreground() -> bool {
                 let _ = AttachThreadInput(our_tid, foreground_tid, true);
             }
 
-            let _ = ShowWindow(hwnd, SW_RESTORE);
+            // SW_RESTORE also un-maximizes a maximized window, so only use it to
+            // bring a minimized target back.
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
             let _ = BringWindowToTop(hwnd);
             let ok = SetForegroundWindow(hwnd).as_bool();
 
@@ -1304,6 +1400,7 @@ fn get_clipboard_owner_app_info() -> (
             Ok(h) => h,
             Err(_) => return (None, None, None, None, false),
         };
+        let _close_on_return = ProcessHandleGuard(process_handle);
 
         let mut name_buffer = [0u16; MAX_PATH as usize];
         let name_size = GetModuleBaseNameW(process_handle, None, &mut name_buffer);
@@ -1820,5 +1917,60 @@ mod thumbnail_tests {
 
         let decoded = image::load_from_memory(&thumb).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (100, 40));
+    }
+}
+
+#[cfg(test)]
+mod hash_tests {
+    use super::calculate_hash;
+
+    /// `content_hash` values and image file names already on disk were written
+    /// with this exact format. A sha2 upgrade must not change a single character.
+    #[test]
+    fn calculate_hash_is_lowercase_hex_sha256() {
+        assert_eq!(
+            calculate_hash(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            calculate_hash(b"hello"),
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        );
+    }
+}
+
+#[cfg(test)]
+mod capture_choice_tests {
+    use super::prefers_text_over_image;
+
+    /// A copied spreadsheet cell comes with a picture of the cell; the text is the clip.
+    #[test]
+    fn text_wins_when_an_app_also_renders_the_selection_as_a_picture() {
+        assert!(prefers_text_over_image("1.250.000\r\n", true));
+        assert!(prefers_text_over_image("Meeting notes\nline two", false));
+        // Even a cell holding only a URL: the spreadsheet formats settle it.
+        assert!(prefers_text_over_image("https://example.com/a.png", true));
+    }
+
+    /// Browser "Copy image": the text, if any, is just the image's address.
+    #[test]
+    fn image_wins_when_the_text_only_points_at_it() {
+        assert!(!prefers_text_over_image(
+            "https://example.com/cat.jpg",
+            false
+        ));
+        assert!(!prefers_text_over_image(
+            "data:image/png;base64,AAAA",
+            false
+        ));
+        assert!(!prefers_text_over_image(
+            r"C:\Users\me\Pictures\shot.PNG",
+            false
+        ));
+        // A sentence that merely contains a link is real text.
+        assert!(prefers_text_over_image(
+            "see https://example.com/cat.jpg",
+            false
+        ));
     }
 }

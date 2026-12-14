@@ -192,11 +192,7 @@ pub async fn scratchpad_paste(
     window: tauri::WebviewWindow,
     db: tauri::State<'_, Arc<Database>>,
 ) -> Result<(), String> {
-    use sha2::{Digest, Sha256};
-
-    let mut hasher = Sha256::new();
-    hasher.update(text.as_bytes());
-    let hash = format!("{:x}", hasher.finalize());
+    let hash = crate::clipboard::calculate_hash(text.as_bytes());
     super::helpers::clipboard_write_text(&app, &text, &hash).await?;
 
     let _ = window.hide();

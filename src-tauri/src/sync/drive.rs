@@ -1,5 +1,4 @@
 use super::error::SyncError;
-use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -10,6 +9,8 @@ const DRIVE_UPLOAD_URL: &str = "https://www.googleapis.com/upload/drive/v3/files
 const MAX_RETRIES: u32 = 3;
 /// Base delay in milliseconds for exponential backoff.
 const BASE_DELAY_MS: u64 = 1000;
+/// Longest `Retry-After` the client will honour before retrying.
+const MAX_RETRY_AFTER_SECS: u64 = 60;
 
 /// Time allowed for a request that carries no large payload (list, find, delete).
 const REQUEST_TIMEOUT_SECS: u64 = 120;
@@ -50,14 +51,17 @@ fn is_retryable_status(status: u16) -> bool {
 /// Compute the backoff delay for a given attempt, respecting Retry-After header if present.
 fn compute_backoff_delay(attempt: u32, retry_after_secs: Option<u64>) -> Duration {
     let base = match retry_after_secs {
-        Some(secs) => Duration::from_secs(secs),
+        // The header is the server's wish, not a promise we must keep: an hour-long
+        // value would hold the whole sync (and its "already in progress" flag) that
+        // long. Past the cap, the retry simply fails and the next cycle tries again.
+        Some(secs) => Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)),
         None => Duration::from_millis(BASE_DELAY_MS * 2u64.pow(attempt)),
     };
 
     // Add jitter: +/- 25%
     let base_ms = base.as_millis() as u64;
     let jitter_range = (base_ms / 4).max(1);
-    let jitter = rand::thread_rng().gen_range(0..=jitter_range * 2) as i64 - jitter_range as i64;
+    let jitter = rand::random_range(0..=jitter_range * 2) as i64 - jitter_range as i64;
     let final_ms = (base_ms as i64 + jitter).max(100) as u64;
 
     Duration::from_millis(final_ms)

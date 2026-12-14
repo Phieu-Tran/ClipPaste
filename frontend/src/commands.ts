@@ -54,11 +54,6 @@ export const cmd = {
     offset: number;
   }) => invoke<ClipboardItem[]>('get_library_clips', args),
 
-  getInitialState: () =>
-    invoke<{ clips: ClipboardItem[]; folders: FolderItem[]; total_count: number }>(
-      'get_initial_state'
-    ),
-
   pasteClip: (id: string) => invoke<void>('paste_clip', { id }),
 
   pasteClips: (ids: string[]) => invoke<void>('paste_clips', { ids }),

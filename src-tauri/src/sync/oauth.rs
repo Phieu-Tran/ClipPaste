@@ -1,7 +1,6 @@
 use super::error::SyncError;
 use super::models::OAuthTokens;
 use serde::Deserialize;
-use tokio::sync::oneshot;
 
 /// Google OAuth2 client ID — registered for ClipPaste desktop app.
 /// This is safe to embed in client code (Google's recommendation for desktop apps).
@@ -28,30 +27,44 @@ struct UserInfo {
     name: Option<String>,
 }
 
+/// How long the user has to get through Google's consent screen.
+const AUTH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
 /// Start the OAuth2 authorization flow:
 /// 1. Start a local HTTP server on a random port
 /// 2. Open the user's browser to Google's consent screen
 /// 3. Wait for the redirect callback with the auth code
 /// 4. Exchange the code for tokens
 pub async fn authorize() -> Result<(OAuthTokens, String), SyncError> {
-    // Find an available port
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")
-        .map_err(|e| SyncError::Auth(format!("Failed to bind loopback: {}", e)))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| SyncError::Auth(format!("Failed to get port: {}", e)))?
-        .port();
-    drop(listener); // Release so tiny_http can bind it
+    // Bind the callback server up front and keep it. Picking a port with a
+    // throwaway listener and binding again later left a gap in which another
+    // process could take the port and receive the authorization code.
+    let server = tiny_http::Server::http("127.0.0.1:0")
+        .map_err(|e| SyncError::Auth(format!("Failed to start callback server: {}", e)))?;
+    let port = server
+        .server_addr()
+        .to_ip()
+        .map(|addr| addr.port())
+        .ok_or_else(|| SyncError::Auth("Failed to get callback port".into()))?;
 
     let redirect_uri = format!("http://127.0.0.1:{}", port);
 
+    // `state` ties the callback to this request: without it any local page or
+    // process that found the port could hand us an authorization code for *its*
+    // Google account, and the clipboard history would sync into that account.
+    // PKCE additionally makes an intercepted code useless without the verifier.
+    let state = random_token();
+    let code_verifier = random_token();
+
     // Build authorization URL
     let auth_url = format!(
-        "{}?client_id={}&redirect_uri={}&response_type=code&scope={}&access_type=offline&prompt=consent",
+        "{}?client_id={}&redirect_uri={}&response_type=code&scope={}&access_type=offline&prompt=consent&state={}&code_challenge={}&code_challenge_method=S256",
         AUTH_URL,
         urlencoded(CLIENT_ID),
         urlencoded(&redirect_uri),
         urlencoded(SCOPE),
+        urlencoded(&state),
+        urlencoded(&pkce_challenge(&code_verifier)),
     );
 
     // Open browser (platform-specific)
@@ -74,67 +87,13 @@ pub async fn authorize() -> Result<(OAuthTokens, String), SyncError> {
         )));
     }
 
-    // Start local server and wait for callback
-    let (tx, rx) = oneshot::channel::<String>();
-    // Run the tiny_http server in a blocking thread
-    let server_handle = tokio::task::spawn_blocking(move || {
-        let server = tiny_http::Server::http(format!("127.0.0.1:{}", port))
-            .map_err(|e| SyncError::Auth(format!("Failed to start callback server: {}", e)))?;
-
-        loop {
-            // Wait up to 5 minutes for the callback
-            let request = match server.recv_timeout(std::time::Duration::from_secs(300)) {
-                Ok(Some(req)) => req,
-                Ok(None) => continue,
-                Err(_) => {
-                    return Err(SyncError::Auth(
-                        "Timed out waiting for authorization".into(),
-                    ))
-                }
-            };
-
-            let url = request.url().to_string();
-
-            // Extract auth code from query parameters
-            if let Some(code) = extract_query_param(&url, "code") {
-                let response = tiny_http::Response::from_string(
-                    "<html><body><h2>Authorization successful!</h2><p>You can close this tab and return to ClipPaste.</p></body></html>"
-                ).with_header(
-                    tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"text/html"[..]).unwrap()
-                );
-                let _ = request.respond(response);
-                let _ = tx.send(code);
-                break;
-            }
-
-            if let Some(error) = extract_query_param(&url, "error") {
-                let response = tiny_http::Response::from_string(format!(
-                    "<html><body><h2>Authorization failed</h2><p>{}</p></body></html>",
-                    error
-                ));
-                let _ = request.respond(response);
-                return Err(SyncError::Auth(format!("User denied access: {}", error)));
-            }
-
-            // Handle favicon.ico and other non-auth requests (browsers auto-request these)
-            let response = tiny_http::Response::from_string("").with_status_code(204);
-            let _ = request.respond(response);
-        }
-
-        Ok(())
-    });
-
-    // Wait for auth code
-    let code = rx
+    // tiny_http is blocking, so wait for the callback on the blocking pool.
+    let code = tokio::task::spawn_blocking(move || wait_for_callback(&server, &state))
         .await
-        .map_err(|_| SyncError::Auth("Authorization cancelled".into()))?;
-
-    server_handle
-        .await
-        .map_err(|e| SyncError::Auth(format!("Server task panicked: {}", e)))??;
+        .map_err(|e| SyncError::Auth(format!("Callback server task failed: {}", e)))??;
 
     // Exchange code for tokens
-    let tokens = exchange_code(&code, &redirect_uri).await?;
+    let tokens = exchange_code(&code, &redirect_uri, &code_verifier).await?;
 
     // Get user email
     let email = get_user_email(&tokens.access_token).await?;
@@ -142,8 +101,117 @@ pub async fn authorize() -> Result<(OAuthTokens, String), SyncError> {
     Ok((tokens, email))
 }
 
+/// Serve the loopback redirect until Google sends the user back, the user denies
+/// access, or `AUTH_TIMEOUT` passes. Returns the authorization code.
+fn wait_for_callback(
+    server: &tiny_http::Server,
+    expected_state: &str,
+) -> Result<String, SyncError> {
+    let deadline = std::time::Instant::now() + AUTH_TIMEOUT;
+
+    loop {
+        // One overall deadline, so a browser that keeps asking for /favicon.ico
+        // cannot push it back. `recv_timeout` answers `Ok(None)` when the time is
+        // up — that used to be treated as "keep waiting", so an abandoned sign-in
+        // never returned and the Connect button stayed busy until the app restarted.
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let request = match server.recv_timeout(remaining) {
+            Ok(Some(req)) => req,
+            Ok(None) => {
+                return Err(SyncError::Auth(
+                    "Timed out waiting for authorization".into(),
+                ))
+            }
+            Err(e) => return Err(SyncError::Auth(format!("Callback server error: {}", e))),
+        };
+
+        let url = request.url().to_string();
+        let code = extract_query_param(&url, "code");
+        let error = extract_query_param(&url, "error");
+
+        if code.is_none() && error.is_none() {
+            // favicon.ico and other requests browsers make on their own
+            let _ = request.respond(tiny_http::Response::from_string("").with_status_code(204));
+            continue;
+        }
+
+        if extract_query_param(&url, "state").as_deref() != Some(expected_state) {
+            log::warn!("SYNC: Ignored an OAuth callback with a missing or wrong state");
+            respond_html(
+                request,
+                400,
+                "<h2>Authorization failed</h2><p>This sign-in link does not belong to the request ClipPaste started. Please try again from ClipPaste.</p>",
+            );
+            continue;
+        }
+
+        if let Some(code) = code {
+            respond_html(
+                request,
+                200,
+                "<h2>Authorization successful!</h2><p>You can close this tab and return to ClipPaste.</p>",
+            );
+            return Ok(code);
+        }
+
+        let error = error.unwrap_or_default();
+        respond_html(
+            request,
+            200,
+            &format!(
+                "<h2>Authorization failed</h2><p>{}</p>",
+                html_escape(&error)
+            ),
+        );
+        return Err(SyncError::Auth(format!(
+            "Authorization was not granted: {}",
+            error
+        )));
+    }
+}
+
+fn respond_html(request: tiny_http::Request, status: u16, body: &str) {
+    let mut response =
+        tiny_http::Response::from_string(format!("<html><body>{}</body></html>", body))
+            .with_status_code(status);
+    if let Ok(header) =
+        tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"text/html; charset=utf-8"[..])
+    {
+        response = response.with_header(header);
+    }
+    let _ = request.respond(response);
+}
+
+fn html_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// 64 hex characters from the OS random source (two v4 UUIDs) — long enough for
+/// an OAuth `state` and inside the 43–128 character range PKCE requires.
+fn random_token() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+/// PKCE S256 challenge: base64url(sha256(verifier)), unpadded (RFC 7636 §4.2).
+fn pkce_challenge(verifier: &str) -> String {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use sha2::{Digest, Sha256};
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
+
 /// Exchange authorization code for access + refresh tokens.
-async fn exchange_code(code: &str, redirect_uri: &str) -> Result<OAuthTokens, SyncError> {
+async fn exchange_code(
+    code: &str,
+    redirect_uri: &str,
+    code_verifier: &str,
+) -> Result<OAuthTokens, SyncError> {
     let client = crate::sync::http_client();
     let resp = client
         .post(TOKEN_URL)
@@ -152,6 +220,7 @@ async fn exchange_code(code: &str, redirect_uri: &str) -> Result<OAuthTokens, Sy
             ("client_id", CLIENT_ID),
             ("client_secret", CLIENT_SECRET),
             ("redirect_uri", redirect_uri),
+            ("code_verifier", code_verifier),
             ("grant_type", "authorization_code"),
         ])
         .send()
@@ -291,4 +360,38 @@ fn urlencoded_decode(s: &str) -> String {
         }
     }
     String::from_utf8_lossy(&result).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{extract_query_param, html_escape, pkce_challenge, random_token};
+
+    /// Test vector from RFC 7636, appendix B.
+    #[test]
+    fn pkce_challenge_matches_the_rfc_example() {
+        assert_eq!(
+            pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    #[test]
+    fn random_tokens_are_long_and_distinct() {
+        let (a, b) = (random_token(), random_token());
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn callback_query_params_are_decoded() {
+        let url = "/?state=abc&code=4%2F0AX4&scope=email+openid";
+        assert_eq!(extract_query_param(url, "code").as_deref(), Some("4/0AX4"));
+        assert_eq!(extract_query_param(url, "state").as_deref(), Some("abc"));
+        assert_eq!(extract_query_param(url, "error"), None);
+    }
+
+    #[test]
+    fn error_text_is_escaped_before_it_reaches_the_page() {
+        assert_eq!(html_escape("<b>&\"x\""), "&lt;b&gt;&amp;&quot;x&quot;");
+    }
 }

@@ -186,21 +186,14 @@ function App() {
     loadClips(selectedFolderRef.current, false, searchQuery, clipFilter);
   }, [clipFilter, loadClips, searchQuery]);
 
-  // Stable refs so event listeners never re-subscribe
-  const loadClipsRef = useRef(loadClips);
-  loadClipsRef.current = loadClips;
+  // Stable ref so event listeners never re-subscribe
   const debouncedFolderRefreshRef = useRef(debouncedFolderRefresh);
   debouncedFolderRefreshRef.current = debouncedFolderRefresh;
 
   // --- Window Lifecycle Hook ---
   const { windowFocusCount, refreshCurrentFolderRef } = useWindowLifecycle({
     searchInputRef,
-    selectedFolderRef,
-    loadClipsRef,
     debouncedFolderRefreshRef,
-    setClips,
-    setHasMore,
-    setIsLoading,
     setSelectedClipId,
     setSelectedClipIds,
     setPreviewFolder,
@@ -211,7 +204,7 @@ function App() {
     setWindowEffect,
   });
 
-  // Keep refreshCurrentFolderRef in sync for clipboard-change listener
+  // Keep refreshCurrentFolderRef in sync for the focus and clipboard-change listeners
   refreshCurrentFolderRef.current = refreshCurrentFolder;
 
   // --- Effects ---

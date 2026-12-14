@@ -1,5 +1,4 @@
 pub mod drive;
-pub mod encryption;
 pub mod error;
 pub mod models;
 pub mod oauth;
@@ -9,18 +8,11 @@ use crate::database::Database;
 use drive::DriveClient;
 use error::SyncError;
 use models::{SyncRunReport, SyncSettings, SyncState, SyncStatus};
-use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// Global flag: is a sync currently running?
 static IS_SYNCING: AtomicBool = AtomicBool::new(false);
-
-/// Cached encryption key (derived from passphrase, held in memory for the session).
-static ENCRYPTION_KEY: Mutex<Option<[u8; 32]>> = Mutex::new(None);
-
-/// Background sync abort handle
-static SYNC_ABORT: Mutex<Option<tokio::sync::watch::Sender<bool>>> = Mutex::new(None);
 
 /// Build an HTTP client for the sync module.
 ///
@@ -32,7 +24,13 @@ pub fn http_client() -> reqwest::Client {
     static PROVIDER: std::sync::Once = std::sync::Once::new();
     PROVIDER.call_once(|| {
         if rustls::crypto::CryptoProvider::get_default().is_none() {
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            // rustls 0.23.49 deprecates the ring provider (no post-quantum key
+            // exchange) in favour of aws-lc-rs. The Tauri stack (updater, reqwest)
+            // still links ring only, so stay on it rather than ship a second crypto
+            // library; revisit when tauri-plugin-updater moves.
+            #[allow(deprecated)]
+            let provider = rustls::crypto::ring::default_provider();
+            let _ = provider.install_default();
         }
     });
     // Fail fast when Google cannot be reached at all; per-request timeouts (sized to
@@ -199,6 +197,39 @@ pub async fn record_tombstone(
     Ok(())
 }
 
+/// Tombstone type for clips removed by a bulk action the user ran by hand (Clear
+/// all, Remove duplicates, the "older than N days" cleanups).
+///
+/// Bulk actions never touch clips that are pinned or in a folder, and that has to
+/// hold on the receiving device as well: a clip the user pinned or filed *there*
+/// since the last sync stays. A plain `"clip"` tombstone — a clip deleted on its
+/// own — always deletes. Versions that do not know this type ignore it.
+pub const BULK_CLIP_TOMBSTONE: &str = "clip_bulk";
+
+/// Record a bulk tombstone for every clip matching `where_sql`, so the deletion
+/// that follows reaches the other devices (and the clips are not handed back by
+/// one of them on the next sync). Call it right before the `DELETE` with the same
+/// condition; `days` fills the condition's single `?`, if it has one.
+pub async fn tombstone_clips_where<'e, E>(
+    executor: E,
+    where_sql: &'static str,
+    days: Option<i64>,
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    let sql = format!(
+        "INSERT OR REPLACE INTO sync_tombstones (uuid, entity_type, deleted_at)
+         SELECT uuid, '{BULK_CLIP_TOMBSTONE}', CURRENT_TIMESTAMP FROM clips WHERE {where_sql}"
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+    if let Some(days) = days {
+        query = query.bind(days);
+    }
+    query.execute(executor).await?;
+    Ok(())
+}
+
 /// Clean up tombstones older than 30 days.
 pub async fn cleanup_tombstones(db: &Database) -> Result<u64, sqlx::Error> {
     let result =
@@ -260,75 +291,6 @@ pub async fn get_valid_token(db: &Database) -> Result<String, SyncError> {
     } else {
         Ok(access_token)
     }
-}
-
-/// Get the encryption key, deriving it from the cached passphrase.
-pub fn get_encryption_key() -> Result<[u8; 32], SyncError> {
-    ENCRYPTION_KEY.lock().ok_or(SyncError::Encryption(
-        "Sync passphrase not unlocked. Please enter your passphrase in Settings > Sync.".into(),
-    ))
-}
-
-/// Set the encryption key from a passphrase.
-pub async fn set_passphrase(db: &Database, passphrase: &str) -> Result<(), SyncError> {
-    // Get or create salt
-    let salt_hex = match db
-        .get_setting("sync_encryption_salt")
-        .await
-        .map_err(|e| SyncError::Database(e.to_string()))?
-    {
-        Some(s) => s,
-        None => {
-            let salt = encryption::generate_salt();
-            let hex = salt
-                .iter()
-                .map(|b| format!("{:02x}", b))
-                .collect::<String>();
-            save_setting(&db.pool, "sync_encryption_salt", &hex)
-                .await
-                .map_err(|e| SyncError::Database(e.to_string()))?;
-            hex
-        }
-    };
-
-    let salt = decode_hex(&salt_hex)?;
-    let key = encryption::derive_key(passphrase, &salt)?;
-
-    // Store passphrase verification hash
-    let hash = encryption::hash_passphrase_for_verification(passphrase)?;
-    save_setting(&db.pool, "sync_passphrase_hash", &hash)
-        .await
-        .map_err(|e| SyncError::Database(e.to_string()))?;
-
-    // Cache key in memory
-    *ENCRYPTION_KEY.lock() = Some(key);
-
-    Ok(())
-}
-
-/// Verify a passphrase against the stored hash and cache the key.
-pub async fn unlock_with_passphrase(db: &Database, passphrase: &str) -> Result<bool, SyncError> {
-    let hash = db
-        .get_setting("sync_passphrase_hash")
-        .await
-        .map_err(|e| SyncError::Database(e.to_string()))?
-        .ok_or(SyncError::Encryption("No passphrase has been set".into()))?;
-
-    if !encryption::verify_passphrase(passphrase, &hash) {
-        return Ok(false);
-    }
-
-    let salt_hex = db
-        .get_setting("sync_encryption_salt")
-        .await
-        .map_err(|e| SyncError::Database(e.to_string()))?
-        .ok_or(SyncError::Encryption("Missing encryption salt".into()))?;
-
-    let salt = decode_hex(&salt_hex)?;
-    let key = encryption::derive_key(passphrase, &salt)?;
-    *ENCRYPTION_KEY.lock() = Some(key);
-
-    Ok(true)
 }
 
 // ── Main sync entry point (called by commands + background task) ──
@@ -397,50 +359,41 @@ pub async fn execute_sync(db: &Database) -> Result<String, String> {
 
 // ── Background auto-sync ──
 
-/// Start the background auto-sync task.
+/// Start the background auto-sync task. It runs for the lifetime of the app and
+/// simply idles while sync is switched off or no account is connected.
+///
+/// (It used to be stopped for good when the account was disconnected, and nothing
+/// started it again — after disconnect → reconnect, auto-sync stayed dead until the
+/// app was restarted.)
 pub fn start_auto_sync(db: Arc<Database>) {
-    let (tx, mut rx) = tokio::sync::watch::channel(false);
-    *SYNC_ABORT.lock() = Some(tx);
+    /// How often an idle task checks whether sync has been switched on.
+    const IDLE_POLL: std::time::Duration = std::time::Duration::from_secs(30);
 
     tokio::spawn(async move {
         loop {
             let settings = get_sync_settings(&db).await;
             if !settings.enabled {
-                // Check again in 30 seconds if sync gets enabled
-                tokio::select! {
-                    _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => continue,
-                    _ = rx.changed() => {
-                        if *rx.borrow() { break; }
-                        continue;
-                    }
-                }
+                tokio::time::sleep(IDLE_POLL).await;
+                continue;
             }
 
-            let interval = std::time::Duration::from_secs(settings.interval_seconds.max(60));
+            tokio::time::sleep(std::time::Duration::from_secs(
+                settings.interval_seconds.max(60),
+            ))
+            .await;
 
-            tokio::select! {
-                _ = tokio::time::sleep(interval) => {},
-                _ = rx.changed() => {
-                    if *rx.borrow() { break; }
-                    continue;
-                }
+            // The interval can be an hour long: sync may have been switched off, or
+            // the account disconnected, while this task was asleep.
+            if !get_sync_settings(&db).await.enabled {
+                continue;
             }
 
-            // Run sync
             match execute_sync(&db).await {
                 Ok(msg) => log::info!("SYNC (auto): {}", msg),
                 Err(e) => log::warn!("SYNC (auto): Failed — {}", e),
             }
         }
-        log::info!("SYNC: Background task stopped");
     });
-}
-
-/// Stop the background auto-sync task.
-pub fn stop_auto_sync() {
-    if let Some(tx) = SYNC_ABORT.lock().take() {
-        let _ = tx.send(true);
-    }
 }
 
 // ── Helpers ──
@@ -452,16 +405,6 @@ async fn save_setting(pool: &sqlx::SqlitePool, key: &str, value: &str) -> Result
         .execute(pool)
         .await?;
     Ok(())
-}
-
-fn decode_hex(hex: &str) -> Result<Vec<u8>, SyncError> {
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| {
-            u8::from_str_radix(&hex[i..i + 2], 16)
-                .map_err(|_| SyncError::Encryption("Invalid hex in salt".into()))
-        })
-        .collect()
 }
 
 #[cfg(test)]

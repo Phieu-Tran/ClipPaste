@@ -232,7 +232,6 @@ graph TB
             oauth["oauth.rs<br/><small>Google OAuth2 loopback</small>"]
             drive["drive.rs<br/><small>Drive API (appDataFolder)</small>"]
             protocol["protocol.rs<br/><small>push/pull/merge</small>"]
-            encryption["encryption.rs<br/><small>XChaCha20-Poly1305 + Argon2id</small>"]
         end
     end
 

@@ -85,6 +85,10 @@ pub struct SyncReport {
     pub deleted: u64,
     pub skipped: bool,
     pub errors: Vec<String>,
+    /// Uuids of everything this cycle took over from a peer (rows written, deletions
+    /// applied). They are left out of the op pushed at the end of the same cycle:
+    /// sending a peer's own change straight back cost an upload per pull for nothing.
+    pub(crate) pulled_uuids: std::collections::HashSet<String>,
 }
 
 /// Run a sync cycle using append-only op log + periodic compaction.
@@ -98,8 +102,13 @@ pub struct SyncReport {
 ///   - `sync_push_base_at` (RFC3339) is the "everything ≤ this has already been pushed"
 ///     watermark, advanced at the end of each successful sync. Decoupled from the
 ///     pull watermark so re-pushes after the last advance are safe.
-///   - `sync_ops_cursor_ms` is the millis of the newest op we've applied; we only
-///     download+apply ops whose filename-millis is strictly greater.
+///   - `sync_applied_ops` is the set of op file names this device has applied; every
+///     other op on Drive that is not our own gets downloaded and applied. (It used to
+///     be a "newest millis applied" cursor compared against the millis in the file
+///     name — a timestamp from the *uploader's* clock, taken when its cycle started.
+///     An op from a device whose clock ran behind, or one still uploading while a
+///     later-named op was applied, sorted below the cursor and was skipped for good;
+///     the next compaction then deleted it unread.)
 ///   - `sync_state_seen_modified` tracks the last `modifiedTime` of `sync_state.json`
 ///     we've reconciled against, so a remote compaction re-seeds every peer.
 ///   - Compaction: when op files >= MAX_OPS_BEFORE_COMPACT or their total size reaches
@@ -132,23 +141,24 @@ pub async fn sync_now(
         log::info!("SYNC: First sync — uploading full state");
         let state = build_full_state(db, &device_id, sync_images).await?;
         let json = serde_json::to_vec(&state)?;
+
+        // Image files go up before the state that references them: a peer that reads
+        // the state first would find no `img_*.png` to download, store an image clip
+        // with no file behind it, and never retry (the clip is then up to date).
+        if sync_images {
+            push_new_images(db, drive, &std::collections::HashSet::new(), &mut report).await?;
+        }
+
         let uploaded = drive
             .upsert_file(STATE_FILE, &json, "application/json")
             .await?;
         report.pushed_clips = state.clips.len() as u64;
         report.pushed_folders = state.folders.len() as u64;
 
-        if sync_images {
-            push_new_images(db, drive, &std::collections::HashSet::new(), &mut report).await?;
-        }
-
         save_setting(&db.pool, "sync_push_base_at", &cycle_started_iso).await?;
-        save_setting(
-            &db.pool,
-            "sync_ops_cursor_ms",
-            &cycle_started_at.timestamp_millis().to_string(),
-        )
-        .await?;
+        // Nothing applied yet. Written explicitly so a leftover millis cursor from an
+        // earlier connection is not used to seed the set (see `load_applied_ops`).
+        save_applied_ops(db, &std::collections::HashSet::new()).await?;
         if let Some(modified) = uploaded.modified_time.as_deref() {
             save_setting(&db.pool, "sync_state_seen_modified", modified).await?;
         }
@@ -197,20 +207,12 @@ pub async fn sync_now(
         .or(db.get_setting("sync_last_sync_at").await.ok().flatten())
         .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_string());
 
-    let ops_cursor_ms: i64 = db
-        .get_setting("sync_ops_cursor_ms")
-        .await
-        .map_err(|e| SyncError::Database(e.to_string()))?
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-
     let state_seen_modified = db
         .get_setting("sync_state_seen_modified")
         .await
         .map_err(|e| SyncError::Database(e.to_string()))?;
 
     // 2. Reconcile against sync_state.json if a peer compacted since we last looked.
-    let mut next_ops_cursor_ms = ops_cursor_ms;
     let state_refreshed = state_meta.modified_time.as_deref() != state_seen_modified.as_deref();
     if state_refreshed {
         log::info!("SYNC: sync_state.json changed on Drive — reconciling full state");
@@ -223,12 +225,9 @@ pub async fn sync_now(
                     scratchpads: state.scratchpads,
                     tombstones: state.tombstones,
                     device_id: state.device_id,
-                    created_at: state.updated_at.clone(),
+                    created_at: state.updated_at,
                 };
                 apply_delta(db, &state_as_delta, sync_images, drive, &mut report).await?;
-                if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&state.updated_at) {
-                    next_ops_cursor_ms = next_ops_cursor_ms.max(dt.timestamp_millis());
-                }
                 if let Some(modified) = state_meta.modified_time.as_deref() {
                     save_setting(&db.pool, "sync_state_seen_modified", modified).await?;
                 }
@@ -241,26 +240,32 @@ pub async fn sync_now(
     let own_op_prefix = format!("{}{}_", OP_PREFIX, device_id);
     let own_legacy_name = format!("{}{}.json", LEGACY_DELTA_PREFIX, device_id);
 
-    // Apply new-style ops in chronological order, skipping our own and anything ≤ cursor.
-    let mut sorted_ops: Vec<(&super::drive::DriveFile, i64)> = op_files
-        .iter()
-        .filter(|f| f.name.starts_with(OP_PREFIX) && !f.name.starts_with(&own_op_prefix))
-        .filter_map(|f| parse_op_millis(&f.name).map(|ms| (f, ms)))
-        .filter(|(_, ms)| *ms > ops_cursor_ms)
-        .collect();
-    sorted_ops.sort_by_key(|(_, ms)| *ms);
+    // Apply every op from another device that this one has not applied yet.
+    let mut applied_ops = load_applied_ops(db, &op_files).await?;
+    let pending_ops = ops_to_apply(&op_files, &own_op_prefix, &applied_ops);
+    let pulled_ops = !pending_ops.is_empty();
 
-    for (op_file, ms) in &sorted_ops {
+    for op_file in pending_ops {
         let data = drive.download_file(&op_file.id).await?;
         match serde_json::from_slice::<SyncDelta>(&data) {
-            Ok(delta) if delta.device_id != device_id => {
-                apply_delta(db, &delta, sync_images, drive, &mut report).await?;
-                next_ops_cursor_ms = next_ops_cursor_ms.max(*ms);
+            Ok(delta) => {
+                // Our own op under a foreign-looking name cannot normally happen;
+                // either way there is nothing left to do with this file.
+                if delta.device_id != device_id {
+                    apply_delta(db, &delta, sync_images, drive, &mut report).await?;
+                }
+                applied_ops.insert(op_file.name.clone());
             }
-            Ok(_) => {} // our own op (shouldn't happen after prefix filter, but safe)
+            // Not recorded as applied, so it is tried again next cycle.
             Err(e) => log::warn!("SYNC: Failed to parse op {}: {}", op_file.name, e),
         }
     }
+
+    // Saved right after the pull so a failure further down does not make the next
+    // cycle download the same ops again. Names no longer on Drive are dropped, which
+    // keeps the set as small as the op log itself.
+    applied_ops.retain(|name| op_files.iter().any(|f| &f.name == name));
+    save_applied_ops(db, &applied_ops).await?;
 
     // Apply legacy delta files once (idempotent via LWW). They'll be deleted at next compact.
     for legacy in legacy_files
@@ -278,11 +283,24 @@ pub async fn sync_now(
         }
     }
 
+    // Image clips whose file never made it to this device (see `fetch_missing_images`).
+    if sync_images {
+        fetch_missing_images(db, drive, &all_files).await?;
+    }
+
     // 4. Collect local changes since push_base_at and push as a NEW op file (never overwrite).
-    let changed_clips = get_clips(db, Some(&push_base_at), sync_images).await?;
-    let changed_folders = get_folders(db, Some(&push_base_at)).await?;
-    let changed_scratchpads = get_scratchpads(db, Some(&push_base_at)).await?;
-    let tombstones = get_tombstones(db, Some(&push_base_at)).await?;
+    //    Rows this cycle just took over from a peer are that peer's changes, not
+    //    ours. A local edit made after the pull carries a timestamp at or past this
+    //    cycle's start, so the next cycle still picks it up.
+    let pulled = std::mem::take(&mut report.pulled_uuids);
+    let mut changed_clips = get_clips(db, Some(&push_base_at), sync_images).await?;
+    changed_clips.retain(|clip| !pulled.contains(&clip.uuid));
+    let mut changed_folders = get_folders(db, Some(&push_base_at)).await?;
+    changed_folders.retain(|folder| !pulled.contains(&folder.uuid));
+    let mut changed_scratchpads = get_scratchpads(db, Some(&push_base_at)).await?;
+    changed_scratchpads.retain(|note| !pulled.contains(&note.uuid));
+    let mut tombstones = get_tombstones(db, Some(&push_base_at)).await?;
+    tombstones.retain(|tombstone| !pulled.contains(&tombstone.uuid));
 
     let has_local_changes = !changed_clips.is_empty()
         || !changed_folders.is_empty()
@@ -311,6 +329,12 @@ pub async fn sync_now(
             cycle_started_at.timestamp_millis()
         );
         let json = serde_json::to_vec(&delta)?;
+
+        // Images before the op that references them — see the first-sync path.
+        if sync_images {
+            push_new_images(db, drive, &remote_image_hashes, &mut report).await?;
+        }
+
         log::info!(
             "SYNC: Uploading op {} ({} bytes, {} clips, {} folders)",
             op_name,
@@ -323,11 +347,7 @@ pub async fn sync_now(
                 .create_file(&op_name, &json, "application/json")
                 .await?,
         );
-
-        if sync_images {
-            push_new_images(db, drive, &remote_image_hashes, &mut report).await?;
-        }
-    } else if sorted_ops.is_empty() && !state_refreshed {
+    } else if !pulled_ops && !state_refreshed {
         log::info!("SYNC: No changes anywhere, skipping");
         report.skipped = true;
     }
@@ -367,6 +387,7 @@ pub async fn sync_now(
             drive,
             &device_id,
             sync_images,
+            &state_meta,
             &merged_files,
             &all_files,
         )
@@ -375,19 +396,11 @@ pub async fn sync_now(
             if let Some(modified) = new_state_meta.modified_time.as_deref() {
                 save_setting(&db.pool, "sync_state_seen_modified", modified).await?;
             }
-            // After compact, everything up to now is captured in the state snapshot.
-            next_ops_cursor_ms = cycle_started_at.timestamp_millis();
         }
     }
 
     // 6. Advance watermarks and save.
     save_setting(&db.pool, "sync_push_base_at", &cycle_started_iso).await?;
-    save_setting(
-        &db.pool,
-        "sync_ops_cursor_ms",
-        &next_ops_cursor_ms.to_string(),
-    )
-    .await?;
     save_setting(&db.pool, "sync_last_sync_at", &cycle_started_iso).await?;
     super::cleanup_tombstones(db).await.ok();
 
@@ -409,6 +422,79 @@ fn parse_op_millis(name: &str) -> Option<i64> {
     let stem = name.strip_prefix(OP_PREFIX)?.strip_suffix(".json")?;
     let millis_str = stem.rsplit_once('_')?.1;
     millis_str.parse::<i64>().ok()
+}
+
+/// Setting that holds the applied op file names as a JSON array.
+const APPLIED_OPS_KEY: &str = "sync_applied_ops";
+
+/// Op files from other devices that still have to be applied, oldest first.
+///
+/// The order comes from the millis in the name, i.e. the uploader's clock. It only
+/// makes the apply order predictable; whether an op is applied never depends on it.
+fn ops_to_apply<'a>(
+    op_files: &'a [super::drive::DriveFile],
+    own_op_prefix: &str,
+    applied: &std::collections::HashSet<String>,
+) -> Vec<&'a super::drive::DriveFile> {
+    let mut pending: Vec<&super::drive::DriveFile> = op_files
+        .iter()
+        .filter(|f| !f.name.starts_with(own_op_prefix) && !applied.contains(&f.name))
+        .collect();
+    pending.sort_by(|a, b| {
+        parse_op_millis(&a.name)
+            .cmp(&parse_op_millis(&b.name))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    pending
+}
+
+/// What the old "newest millis applied" cursor stood for, as a set of file names:
+/// every op on Drive named at or before it. Used once, when upgrading.
+fn applied_from_legacy_cursor(
+    op_files: &[super::drive::DriveFile],
+    cursor_ms: i64,
+) -> std::collections::HashSet<String> {
+    op_files
+        .iter()
+        .filter(|f| parse_op_millis(&f.name).is_some_and(|ms| ms <= cursor_ms))
+        .map(|f| f.name.clone())
+        .collect()
+}
+
+async fn load_applied_ops(
+    db: &Database,
+    op_files: &[super::drive::DriveFile],
+) -> Result<std::collections::HashSet<String>, SyncError> {
+    let stored = db
+        .get_setting(APPLIED_OPS_KEY)
+        .await
+        .map_err(|e| SyncError::Database(e.to_string()))?;
+    if let Some(raw) = stored {
+        // Unreadable JSON means "nothing applied": the ops are applied once more,
+        // which last-writer-wins makes harmless.
+        return Ok(serde_json::from_str::<Vec<String>>(&raw)
+            .unwrap_or_default()
+            .into_iter()
+            .collect());
+    }
+
+    // First sync after upgrading from the millis cursor (v2.1.1 and earlier).
+    let cursor_ms: i64 = db
+        .get_setting("sync_ops_cursor_ms")
+        .await
+        .map_err(|e| SyncError::Database(e.to_string()))?
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    Ok(applied_from_legacy_cursor(op_files, cursor_ms))
+}
+
+async fn save_applied_ops(
+    db: &Database,
+    applied: &std::collections::HashSet<String>,
+) -> Result<(), SyncError> {
+    let mut names: Vec<&String> = applied.iter().collect();
+    names.sort();
+    save_setting(&db.pool, APPLIED_OPS_KEY, &serde_json::to_string(&names)?).await
 }
 
 // ── Build state from DB ──
@@ -654,12 +740,128 @@ pub(crate) async fn apply_delta(
     drive: &DriveClient,
     report: &mut SyncReport,
 ) -> Result<(), SyncError> {
-    apply_clip_changes(db, delta, sync_images, drive, report).await?;
-    apply_folder_changes(db, delta, report).await?;
+    // Deletions made on this device that the peer did not know about when it wrote
+    // this delta. Delete wins (same rule `apply_tombstones` uses for remote
+    // deletions), so those rows must not be re-created from the peer's copy.
+    let deleted_locally = local_tombstone_uuids(db).await?;
+
+    // Folders first: a clip resolves its `folder_uuid` against the local folders
+    // table, so a folder arriving in the same delta has to exist before its clips
+    // are applied. (Clips used to go first — on a new device, or whenever a folder
+    // and its clips arrived together, every such clip landed outside its folder and
+    // stayed there, because its timestamp then matched the remote one.)
+    apply_folder_changes(db, delta, &deleted_locally, report).await?;
     merge_synced_artifact_folders(db, report).await?;
-    apply_scratchpad_changes(db, delta).await?;
+    apply_clip_changes(db, delta, sync_images, drive, &deleted_locally, report).await?;
+    apply_scratchpad_changes(db, delta, &deleted_locally, report).await?;
     apply_tombstones(db, delta, report).await?;
     Ok(())
+}
+
+/// Uuids of everything deleted on this device and still inside the tombstone
+/// retention window (clips, folders and scratchpads share one uuid namespace).
+async fn local_tombstone_uuids(
+    db: &Database,
+) -> Result<std::collections::HashSet<String>, SyncError> {
+    Ok(
+        sqlx::query_scalar::<_, String>("SELECT uuid FROM sync_tombstones")
+            .fetch_all(&db.pool)
+            .await?
+            .into_iter()
+            .collect(),
+    )
+}
+
+/// This device's own history limits (Settings → maximum items, auto-delete after N
+/// days, image auto-delete), reduced to one question: would a clip arriving from a
+/// peer be trimmed again straight away?
+///
+/// The limits are per device and their trims are not synced, so a peer with a
+/// longer history keeps offering the trimmed clips back. Without this check every
+/// snapshot from that peer re-inserted all of them — tens of thousands of rows on a
+/// device limited to a few hundred — only for the next trim to delete them again.
+#[derive(Debug, Default)]
+struct LocalRetention {
+    /// Unprotected clips created before this (unix seconds) are auto-deleted.
+    older_than: Option<i64>,
+    /// Same, for image clips only.
+    image_older_than: Option<i64>,
+    /// With the history at its maximum size: creation time of the oldest
+    /// unprotected clip that still fits. Anything older is over the limit.
+    oldest_kept: Option<i64>,
+}
+
+impl LocalRetention {
+    async fn load(db: &Database) -> Self {
+        async fn positive(db: &Database, key: &str) -> Option<i64> {
+            db.get_setting(key)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|value| value.parse::<i64>().ok())
+                .filter(|value| *value > 0)
+        }
+        const DAY: i64 = 24 * 60 * 60;
+        let now = chrono::Utc::now().timestamp();
+
+        let older_than = positive(db, "auto_delete_days")
+            .await
+            .map(|d| now - d * DAY);
+
+        let image_auto_delete = db
+            .get_setting("image_auto_delete")
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|value| value == "true");
+        let image_older_than = match positive(db, "image_delete_days").await {
+            Some(days) if image_auto_delete => Some(now - days * DAY),
+            _ => None,
+        };
+
+        let oldest_kept = match positive(db, "max_items").await {
+            Some(max_items) => sqlx::query_scalar::<_, i64>(
+                "SELECT COALESCE(unixepoch(created_at), 0) FROM clips
+                 WHERE folder_id IS NULL AND is_pinned = 0
+                 ORDER BY created_at DESC LIMIT 1 OFFSET ?",
+            )
+            .bind(max_items - 1)
+            .fetch_optional(&db.pool)
+            .await
+            .ok()
+            .flatten(),
+            None => None,
+        };
+
+        Self {
+            older_than,
+            image_older_than,
+            oldest_kept,
+        }
+    }
+
+    /// `folder_id` is the local folder the clip would land in. Pinned and filed
+    /// clips are exempt from every limit, exactly as in the trims themselves.
+    fn would_trim(&self, clip: &SyncClip, folder_id: Option<i64>) -> bool {
+        if folder_id.is_some() || clip.is_pinned {
+            return false;
+        }
+        let created = crate::clipboard::sync_timestamp(&clip.created_at);
+        if created == 0 {
+            return false; // unreadable timestamp: keep the clip
+        }
+        self.older_than.is_some_and(|cutoff| created < cutoff)
+            || (clip.clip_type == "image"
+                && self.image_older_than.is_some_and(|cutoff| created < cutoff))
+            || self.oldest_kept.is_some_and(|oldest| created < oldest)
+    }
+}
+
+/// Image clips are stored on disk as `{content_hash}.png`, so a hash coming from
+/// Drive ends up in a file path. Real hashes are hex digests; anything carrying a
+/// separator, a dot or other punctuation could point outside the images folder.
+fn is_plain_hash(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 /// Pull remote clip changes into the local DB (last-writer-wins by updated_at).
@@ -668,8 +870,11 @@ async fn apply_clip_changes(
     delta: &SyncDelta,
     sync_images: bool,
     drive: &DriveClient,
+    deleted_locally: &std::collections::HashSet<String>,
     report: &mut SyncReport,
 ) -> Result<(), SyncError> {
+    let retention = LocalRetention::load(db).await;
+
     // Build local lookup for conflict resolution
     let local_clips: std::collections::HashMap<String, String> =
         sqlx::query_as::<_, (String, String)>(
@@ -682,6 +887,16 @@ async fn apply_clip_changes(
 
     for clip in &delta.clips {
         if clip.clip_type == "image" && !sync_images {
+            continue;
+        }
+        if deleted_locally.contains(&clip.uuid) {
+            continue;
+        }
+        if clip.clip_type == "image" && !is_plain_hash(&clip.content_hash) {
+            log::warn!(
+                "SYNC: Skipping image clip {} with malformed content hash",
+                clip.uuid
+            );
             continue;
         }
 
@@ -751,7 +966,12 @@ async fn apply_clip_changes(
                 .bind(&clip.updated_at).bind(&local_uuid)
                 .execute(&db.pool).await?;
             } else {
-                // Truly new clip — insert
+                // Truly new clip. Leave it out if this device's own history
+                // limits would delete it again right away.
+                if retention.would_trim(clip, folder_id) {
+                    continue;
+                }
+                // Insert
                 sqlx::query(
                     "INSERT INTO clips (uuid, clip_type, content, text_preview, content_hash,
                             folder_id, is_deleted, source_app, metadata, subtype, note,
@@ -776,6 +996,7 @@ async fn apply_clip_changes(
             crate::clipboard::sync_timestamp(&clip.created_at),
         );
         report.pulled_clips += 1;
+        report.pulled_uuids.insert(clip.uuid.clone());
     }
     Ok(())
 }
@@ -804,15 +1025,10 @@ async fn resolve_clip_content(
         if !image_path.exists() {
             let drive_img_name = format!("img_{}.png", clip.content_hash);
             if let Some(img_file) = drive.find_file_by_name(&drive_img_name).await? {
-                if let Ok(img_bytes) = drive.download_file(&img_file.id).await {
-                    if std::fs::write(&image_path, &img_bytes).is_ok() {
-                        if let Some(thumb) = crate::clipboard::generate_thumbnail(&img_bytes) {
-                            let thumb_path = db
-                                .images_dir
-                                .join(format!("{}_thumb.jpg", clip.content_hash));
-                            let _ = std::fs::write(&thumb_path, &thumb);
-                        }
-                    }
+                match drive.download_file(&img_file.id).await {
+                    Ok(img_bytes) => store_image_file(db, &clip.content_hash, &img_bytes),
+                    // Not fatal: `fetch_missing_images` retries on the next cycle.
+                    Err(e) => log::warn!("SYNC: Failed to download {}: {}", drive_img_name, e),
                 }
             }
         }
@@ -820,10 +1036,80 @@ async fn resolve_clip_content(
     Ok(img_filename.into_bytes())
 }
 
+/// Write a downloaded image and its thumbnail into the images folder.
+fn store_image_file(db: &Database, content_hash: &str, bytes: &[u8]) {
+    let image_path = db.images_dir.join(format!("{content_hash}.png"));
+    if let Err(e) = std::fs::write(&image_path, bytes) {
+        log::warn!("SYNC: Failed to save image {}: {}", content_hash, e);
+        return;
+    }
+    if let Some(thumb) = crate::clipboard::generate_thumbnail(bytes) {
+        let thumb_path = db.images_dir.join(format!("{content_hash}_thumb.jpg"));
+        let _ = std::fs::write(&thumb_path, &thumb);
+    }
+}
+
+/// Download image files that local image clips reference but that are not on disk.
+///
+/// An image clip can arrive before its file: the peer was still uploading it, the
+/// download failed, or a compaction pruned the file between two uploads. The clip
+/// row is then already up to date, so `apply_clip_changes` never looks at it again —
+/// without this pass the clip would stay a broken thumbnail for good.
+async fn fetch_missing_images(
+    db: &Database,
+    drive: &DriveClient,
+    all_files: &[super::drive::DriveFile],
+) -> Result<(), SyncError> {
+    let remote: std::collections::HashMap<&str, &str> = all_files
+        .iter()
+        .filter_map(|f| {
+            f.name
+                .strip_prefix("img_")
+                .and_then(|n| n.strip_suffix(".png"))
+                .map(|hash| (hash, f.id.as_str()))
+        })
+        .collect();
+    if remote.is_empty() {
+        return Ok(());
+    }
+
+    let on_disk: std::collections::HashSet<String> = std::fs::read_dir(&db.images_dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let hashes: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT content_hash FROM clips WHERE clip_type = 'image'")
+            .fetch_all(&db.pool)
+            .await?;
+
+    for hash in hashes {
+        if !is_plain_hash(&hash) || on_disk.contains(&format!("{hash}.png")) {
+            continue;
+        }
+        let Some(file_id) = remote.get(hash.as_str()) else {
+            continue;
+        };
+        match drive.download_file(file_id).await {
+            Ok(bytes) => {
+                log::info!("SYNC: Recovered missing image {}", hash);
+                store_image_file(db, &hash, &bytes);
+            }
+            Err(e) => log::warn!("SYNC: Failed to recover image {}: {}", hash, e),
+        }
+    }
+    Ok(())
+}
+
 /// Pull remote folder changes (keeps local names on UUID match).
 async fn apply_folder_changes(
     db: &Database,
     delta: &SyncDelta,
+    deleted_locally: &std::collections::HashSet<String>,
     report: &mut SyncReport,
 ) -> Result<(), SyncError> {
     let local_folders: std::collections::HashMap<String, String> =
@@ -845,6 +1131,9 @@ async fn apply_folder_changes(
             );
             continue;
         }
+        if deleted_locally.contains(&folder.uuid) {
+            continue;
+        }
 
         let should_apply = match local_folders.get(&folder.uuid) {
             None => true,
@@ -855,10 +1144,30 @@ async fn apply_folder_changes(
         }
 
         if local_folders.contains_key(&folder.uuid) {
-            // UUID match — update in place (keep local name to preserve user's organization)
+            // UUID match — update in place, name included: a rename is a change like
+            // any other. (The name used to be left alone, so a folder renamed on one
+            // device kept its old name on every other one.) Folder names are unique,
+            // so if a *different* local folder already has that name, this one keeps
+            // its current name rather than failing the whole sync.
+            let name_taken: Option<i64> =
+                sqlx::query_scalar("SELECT id FROM folders WHERE name = ? AND uuid IS NOT ?")
+                    .bind(&folder.name)
+                    .bind(&folder.uuid)
+                    .fetch_optional(&db.pool)
+                    .await?;
+            if name_taken.is_some() {
+                log::info!(
+                    "Sync: folder {} not renamed to '{}', another folder has that name",
+                    folder.uuid,
+                    folder.name
+                );
+            }
             sqlx::query(
-                "UPDATE folders SET icon=?, color=?, position=?, updated_at=? WHERE uuid=?",
+                "UPDATE folders SET name=CASE WHEN ? THEN name ELSE ? END,
+                        icon=?, color=?, position=?, updated_at=? WHERE uuid=?",
             )
+            .bind(name_taken.is_some())
+            .bind(&folder.name)
             .bind(&folder.icon)
             .bind(&folder.color)
             .bind(folder.position)
@@ -894,6 +1203,7 @@ async fn apply_folder_changes(
             }
         }
         report.pulled_folders += 1;
+        report.pulled_uuids.insert(folder.uuid.clone());
     }
     Ok(())
 }
@@ -945,7 +1255,12 @@ async fn merge_synced_artifact_folders(
 }
 
 /// Pull remote scratchpad changes (last-writer-wins by updated_at).
-async fn apply_scratchpad_changes(db: &Database, delta: &SyncDelta) -> Result<(), SyncError> {
+async fn apply_scratchpad_changes(
+    db: &Database,
+    delta: &SyncDelta,
+    deleted_locally: &std::collections::HashSet<String>,
+    report: &mut SyncReport,
+) -> Result<(), SyncError> {
     let local_scratchpads: std::collections::HashMap<String, String> =
         sqlx::query_as::<_, (String, String)>(
             "SELECT uuid, COALESCE(updated_at, created_at) FROM scratchpads",
@@ -957,6 +1272,9 @@ async fn apply_scratchpad_changes(db: &Database, delta: &SyncDelta) -> Result<()
         .collect();
 
     for sp in &delta.scratchpads {
+        if deleted_locally.contains(&sp.uuid) {
+            continue;
+        }
         let should_apply = match local_scratchpads.get(&sp.uuid) {
             None => true,
             Some(local_ts) => sp.updated_at > *local_ts,
@@ -976,6 +1294,7 @@ async fn apply_scratchpad_changes(db: &Database, delta: &SyncDelta) -> Result<()
                 .bind(sp.position).bind(&sp.created_at).bind(&sp.updated_at)
                 .execute(&db.pool).await?;
         }
+        report.pulled_uuids.insert(sp.uuid.clone());
     }
     Ok(())
 }
@@ -987,8 +1306,43 @@ async fn apply_tombstones(
     report: &mut SyncReport,
 ) -> Result<(), SyncError> {
     for tombstone in &delta.tombstones {
-        match tombstone.entity_type.as_str() {
-            "clip" => {
+        let entity_type = tombstone.entity_type.as_str();
+        let is_bulk = entity_type == crate::sync::BULK_CLIP_TOMBSTONE;
+        if !is_bulk && !matches!(entity_type, "clip" | "folder" | "scratchpad") {
+            continue;
+        }
+
+        // A bulk action (Clear all, cleanups) leaves pinned and filed clips alone on
+        // the device that runs it. The same goes here: a clip that was pinned or
+        // put in a folder on *this* device since the last sync is not swept away.
+        if is_bulk {
+            let protected: Option<bool> = sqlx::query_scalar(
+                "SELECT folder_id IS NOT NULL OR is_pinned = 1 FROM clips WHERE uuid=?",
+            )
+            .bind(&tombstone.uuid)
+            .fetch_optional(&db.pool)
+            .await?;
+            if protected == Some(true) {
+                continue;
+            }
+        }
+
+        // Keep the deletion on record here too. A full-state snapshot only carries
+        // the tombstones its author has in this table, so a device that compacted
+        // after applying a peer's deletion used to write a snapshot without it —
+        // and a third device that had not synced yet kept the row for good.
+        sqlx::query(
+            "INSERT OR IGNORE INTO sync_tombstones (uuid, entity_type, deleted_at) VALUES (?, ?, ?)",
+        )
+        .bind(&tombstone.uuid)
+        .bind(entity_type)
+        .bind(&tombstone.deleted_at)
+        .execute(&db.pool)
+        .await?;
+        report.pulled_uuids.insert(tombstone.uuid.clone());
+
+        match entity_type {
+            "clip" | crate::sync::BULK_CLIP_TOMBSTONE => {
                 if let Some((clip_type, content)) = sqlx::query_as::<_, (String, Vec<u8>)>(
                     "SELECT clip_type, content FROM clips WHERE uuid=?",
                 )
@@ -1089,19 +1443,97 @@ fn files_superseded_by_compaction(
         .collect()
 }
 
+/// How long an unreferenced `img_*.png` is left alone before compaction prunes it.
+/// A peer uploads its image files *before* the op that references them, so for a
+/// moment a brand-new image looks exactly like an orphan.
+const ORPHAN_IMAGE_GRACE_HOURS: i64 = 24;
+
+fn is_past_orphan_grace(
+    file: &super::drive::DriveFile,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    file.modified_time
+        .as_deref()
+        .and_then(|ts| chrono::DateTime::parse_from_rfc3339(ts).ok())
+        .is_some_and(|modified| {
+            now.signed_duration_since(modified) > chrono::Duration::hours(ORPHAN_IMAGE_GRACE_HOURS)
+        })
+}
+
+/// Image clips as Drive currently knows them: those in the state snapshot plus
+/// those in the op files about to be folded, newest version of each.
+///
+/// Needed by a device that has "sync images" switched off. It never stores other
+/// devices' image clips, so a snapshot built from its own database would silently
+/// drop every one of them from the shared history.
+async fn remote_image_clips(
+    drive: &DriveClient,
+    state_meta: &super::drive::DriveFile,
+    op_files: &[super::drive::DriveFile],
+) -> Result<Vec<SyncClip>, SyncError> {
+    let mut newest: std::collections::HashMap<String, SyncClip> = std::collections::HashMap::new();
+    let mut absorb = |clips: Vec<SyncClip>| {
+        for clip in clips.into_iter().filter(|c| c.clip_type == "image") {
+            let is_newer = newest
+                .get(&clip.uuid)
+                .is_none_or(|known| clip.updated_at > known.updated_at);
+            if is_newer {
+                newest.insert(clip.uuid.clone(), clip);
+            }
+        }
+    };
+
+    let state: SyncState = serde_json::from_slice(&drive.download_file(&state_meta.id).await?)?;
+    absorb(state.clips);
+    for file in op_files {
+        let data = drive.download_file(&file.id).await?;
+        match serde_json::from_slice::<SyncDelta>(&data) {
+            Ok(delta) => absorb(delta.clips),
+            Err(e) => log::warn!(
+                "SYNC: Failed to parse {} while compacting: {}",
+                file.name,
+                e
+            ),
+        }
+    }
+    Ok(newest.into_values().collect())
+}
+
 async fn compact(
     db: &Database,
     drive: &DriveClient,
     device_id: &str,
     sync_images: bool,
+    state_meta: &super::drive::DriveFile,
     op_files: &[super::drive::DriveFile],
     all_files: &[super::drive::DriveFile],
 ) -> Result<Option<super::drive::DriveFile>, SyncError> {
+    // Another device may have compacted since this cycle listed the files. Its
+    // snapshot contains changes this device has not seen (it deleted the ops that
+    // carried them), so overwriting it now would erase them for everyone. Leave it;
+    // the next cycle reconciles against that snapshot first.
+    let current = drive.find_file_by_name(STATE_FILE).await?;
+    let unchanged = current
+        .as_ref()
+        .is_some_and(|f| f.id == state_meta.id && f.modified_time == state_meta.modified_time);
+    if !unchanged {
+        log::info!("SYNC: sync_state.json changed during this cycle, skipping compaction");
+        return Ok(None);
+    }
+
+    let mut state = build_full_state(db, device_id, sync_images).await?;
+    if !sync_images {
+        let deleted = local_tombstone_uuids(db).await?;
+        let carried = remote_image_clips(drive, state_meta, op_files).await?;
+        state
+            .clips
+            .extend(carried.into_iter().filter(|c| !deleted.contains(&c.uuid)));
+    }
+
     // Upload fresh full state
-    let state = build_full_state(db, device_id, sync_images).await?;
     let json = serde_json::to_vec(&state)?;
     let new_state_meta = drive
-        .upsert_file(STATE_FILE, &json, "application/json")
+        .update_file(&state_meta.id, &json, "application/json")
         .await?;
 
     // Delete all op log files (both new-style and legacy)
@@ -1118,6 +1550,7 @@ async fn compact(
     // Reuses the file list fetched at the start of sync_now — no extra Drive call.
     let mut orphan_images = 0usize;
     if sync_images {
+        let now = chrono::Utc::now();
         let referenced: std::collections::HashSet<String> = state
             .clips
             .iter()
@@ -1131,7 +1564,10 @@ async fn compact(
                 .and_then(|n| n.strip_suffix(".png"))
                 .map(|hash| !referenced.contains(hash))
                 .unwrap_or(false);
-            if is_orphan && drive.delete_file(&img.id).await.is_ok() {
+            if is_orphan
+                && is_past_orphan_grace(img, now)
+                && drive.delete_file(&img.id).await.is_ok()
+            {
                 orphan_images += 1;
             }
         }
@@ -1222,6 +1658,458 @@ async fn save_setting(pool: &sqlx::SqlitePool, key: &str, value: &str) -> Result
         .execute(pool)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod apply_tests {
+    use super::{apply_delta, SyncDelta, SyncReport};
+    use crate::database::Database;
+    use crate::sync::drive::DriveClient;
+    use crate::sync::models::{SyncClip, SyncFolder, Tombstone};
+
+    async fn setup_test_db() -> Database {
+        let temp_dir =
+            std::env::temp_dir().join(format!("clippaste_sync_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_path = temp_dir.join("test.db");
+        let db = Database::new(db_path.to_str().unwrap(), &temp_dir).await;
+        db.migrate().await.expect("Migration should succeed");
+        db
+    }
+
+    fn text_clip(uuid: &str, folder_uuid: Option<&str>) -> SyncClip {
+        SyncClip {
+            uuid: uuid.to_string(),
+            clip_type: "text".to_string(),
+            text_preview: format!("text of {uuid}"),
+            content_hash: format!("hash-{uuid}"),
+            folder_uuid: folder_uuid.map(String::from),
+            source_app: None,
+            metadata: None,
+            subtype: None,
+            note: None,
+            paste_count: 0,
+            is_pinned: false,
+            is_sensitive: false,
+            created_at: "2026-01-01 10:00:00".to_string(),
+            updated_at: "2026-01-01 10:00:00".to_string(),
+            text_content: Some(format!("text of {uuid}")),
+        }
+    }
+
+    fn delta(clips: Vec<SyncClip>, folders: Vec<SyncFolder>) -> SyncDelta {
+        SyncDelta {
+            clips,
+            folders,
+            scratchpads: Vec::new(),
+            tombstones: Vec::<Tombstone>::new(),
+            device_id: "peer".to_string(),
+            created_at: "2026-01-01T10:00:00Z".to_string(),
+        }
+    }
+
+    /// A folder and the clips inside it usually arrive together (new device, or a
+    /// folder created and filled between two syncs). The clips must end up in it.
+    #[tokio::test]
+    async fn clip_lands_in_a_folder_that_arrives_in_the_same_delta() {
+        let _cache_lock = crate::clipboard::SEARCH_CACHE_TEST_LOCK.lock().await;
+        let db = setup_test_db().await;
+        let drive = DriveClient::new("unused");
+        let mut report = SyncReport::default();
+
+        let incoming = delta(
+            vec![text_clip("sync-order-clip", Some("sync-order-folder"))],
+            vec![SyncFolder {
+                uuid: "sync-order-folder".to_string(),
+                name: "Work".to_string(),
+                icon: None,
+                color: None,
+                position: 0,
+                created_at: "2026-01-01 09:00:00".to_string(),
+                updated_at: "2026-01-01 09:00:00".to_string(),
+            }],
+        );
+        apply_delta(&db, &incoming, false, &drive, &mut report)
+            .await
+            .unwrap();
+
+        let folder_id: i64 =
+            sqlx::query_scalar("SELECT id FROM folders WHERE uuid = 'sync-order-folder'")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        let clip_folder: Option<i64> =
+            sqlx::query_scalar("SELECT folder_id FROM clips WHERE uuid = 'sync-order-clip'")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        crate::clipboard::remove_from_search_cache("sync-order-clip");
+
+        assert_eq!(clip_folder, Some(folder_id));
+    }
+
+    /// Deleted here, still present in a peer's snapshot (it had not seen the
+    /// deletion yet): the clip must stay deleted, not come back from the snapshot.
+    #[tokio::test]
+    async fn locally_deleted_clip_is_not_resurrected_by_a_peer_snapshot() {
+        let _cache_lock = crate::clipboard::SEARCH_CACHE_TEST_LOCK.lock().await;
+        let db = setup_test_db().await;
+        let drive = DriveClient::new("unused");
+        let mut report = SyncReport::default();
+
+        crate::sync::record_tombstone(&db, "sync-deleted-clip", "clip")
+            .await
+            .unwrap();
+
+        let incoming = delta(
+            vec![
+                text_clip("sync-deleted-clip", None),
+                text_clip("sync-kept-clip", None),
+            ],
+            Vec::new(),
+        );
+        apply_delta(&db, &incoming, false, &drive, &mut report)
+            .await
+            .unwrap();
+
+        let uuids: Vec<String> = sqlx::query_scalar("SELECT uuid FROM clips ORDER BY uuid")
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+        crate::clipboard::remove_from_search_cache("sync-kept-clip");
+
+        assert_eq!(uuids, ["sync-kept-clip"]);
+        assert_eq!(report.pulled_clips, 1);
+    }
+
+    /// A deletion received from a peer is kept on record locally (so a snapshot
+    /// written by this device still carries it) and is not pushed straight back.
+    #[tokio::test]
+    async fn remote_deletion_is_recorded_and_not_echoed() {
+        let _cache_lock = crate::clipboard::SEARCH_CACHE_TEST_LOCK.lock().await;
+        let db = setup_test_db().await;
+        let drive = DriveClient::new("unused");
+        let mut report = SyncReport::default();
+
+        let mut incoming = delta(vec![text_clip("sync-echo-clip", None)], Vec::new());
+        incoming.tombstones.push(Tombstone {
+            uuid: "sync-remote-deleted".to_string(),
+            entity_type: "clip".to_string(),
+            deleted_at: "2026-01-01 11:00:00".to_string(),
+        });
+        apply_delta(&db, &incoming, false, &drive, &mut report)
+            .await
+            .unwrap();
+        crate::clipboard::remove_from_search_cache("sync-echo-clip");
+
+        let recorded: Option<String> = sqlx::query_scalar(
+            "SELECT deleted_at FROM sync_tombstones WHERE uuid = 'sync-remote-deleted'",
+        )
+        .fetch_optional(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(recorded.as_deref(), Some("2026-01-01 11:00:00"));
+
+        assert!(report.pulled_uuids.contains("sync-echo-clip"));
+        assert!(report.pulled_uuids.contains("sync-remote-deleted"));
+    }
+
+    async fn insert_local_clip(db: &Database, uuid: &str, folder_id: Option<i64>, pinned: bool) {
+        sqlx::query(
+            "INSERT INTO clips (uuid, clip_type, content, text_preview, content_hash, folder_id, is_deleted, is_pinned, created_at, last_accessed)
+             VALUES (?, 'text', 'x', 'x', ?, ?, 0, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+        )
+        .bind(uuid)
+        .bind(format!("hash-{uuid}"))
+        .bind(folder_id)
+        .bind(pinned)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    }
+
+    /// "Clear all" on another device removes the plain clips here too, but not one
+    /// that was pinned or filed on this device in the meantime.
+    #[tokio::test]
+    async fn bulk_deletion_from_a_peer_spares_pinned_and_filed_clips() {
+        let _cache_lock = crate::clipboard::SEARCH_CACHE_TEST_LOCK.lock().await;
+        let db = setup_test_db().await;
+        let drive = DriveClient::new("unused");
+        let mut report = SyncReport::default();
+
+        sqlx::query("INSERT INTO folders (uuid, name) VALUES ('bulk-folder', 'Keep')")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let folder_id: i64 =
+            sqlx::query_scalar("SELECT id FROM folders WHERE uuid = 'bulk-folder'")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        insert_local_clip(&db, "bulk-plain", None, false).await;
+        insert_local_clip(&db, "bulk-pinned", None, true).await;
+        insert_local_clip(&db, "bulk-filed", Some(folder_id), false).await;
+
+        let mut incoming = delta(Vec::new(), Vec::new());
+        for uuid in ["bulk-plain", "bulk-pinned", "bulk-filed"] {
+            incoming.tombstones.push(Tombstone {
+                uuid: uuid.to_string(),
+                entity_type: crate::sync::BULK_CLIP_TOMBSTONE.to_string(),
+                deleted_at: "2026-01-01 11:00:00".to_string(),
+            });
+        }
+        apply_delta(&db, &incoming, false, &drive, &mut report)
+            .await
+            .unwrap();
+
+        let left: Vec<String> = sqlx::query_scalar("SELECT uuid FROM clips ORDER BY uuid")
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, ["bulk-filed", "bulk-pinned"]);
+
+        // Only the deletion that was carried out is on record: a tombstone for a
+        // clip that is still here would block every later update to it.
+        let recorded: Vec<String> = sqlx::query_scalar("SELECT uuid FROM sync_tombstones")
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(recorded, ["bulk-plain"]);
+    }
+
+    /// The local half of "Clear all": one tombstone per clip the DELETE will remove.
+    #[tokio::test]
+    async fn bulk_tombstones_cover_exactly_the_matching_clips() {
+        let db = setup_test_db().await;
+        insert_local_clip(&db, "clear-plain", None, false).await;
+        insert_local_clip(&db, "clear-pinned", None, true).await;
+
+        crate::sync::tombstone_clips_where(&db.pool, "folder_id IS NULL AND is_pinned = 0", None)
+            .await
+            .unwrap();
+
+        let recorded: Vec<(String, String)> =
+            sqlx::query_as("SELECT uuid, entity_type FROM sync_tombstones")
+                .fetch_all(&db.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            recorded,
+            [("clear-plain".to_string(), "clip_bulk".to_string())]
+        );
+    }
+
+    /// A device limited to a short history must not take back, from a peer with a
+    /// longer one, the clips its own limits would delete again at once.
+    #[test]
+    fn clips_the_local_limits_would_trim_are_not_taken_from_a_peer() {
+        let mut old = text_clip("retention-old", None);
+        old.created_at = "2026-01-01 10:00:00".to_string();
+        let old_ts = crate::clipboard::sync_timestamp(&old.created_at);
+
+        let no_limits = super::LocalRetention::default();
+        assert!(!no_limits.would_trim(&old, None));
+
+        let by_age = super::LocalRetention {
+            older_than: Some(old_ts + 60),
+            ..Default::default()
+        };
+        assert!(by_age.would_trim(&old, None));
+        // Filed or pinned clips are exempt, as in the trims themselves.
+        assert!(!by_age.would_trim(&old, Some(1)));
+        let mut pinned = old.clone();
+        pinned.is_pinned = true;
+        assert!(!by_age.would_trim(&pinned, None));
+
+        // History full: older than the oldest clip that still fits → over the limit.
+        let full = super::LocalRetention {
+            oldest_kept: Some(old_ts + 60),
+            ..Default::default()
+        };
+        assert!(full.would_trim(&old, None));
+        let room = super::LocalRetention {
+            oldest_kept: Some(old_ts - 60),
+            ..Default::default()
+        };
+        assert!(!room.would_trim(&old, None));
+
+        // The image limit applies to image clips only.
+        let images_only = super::LocalRetention {
+            image_older_than: Some(old_ts + 60),
+            ..Default::default()
+        };
+        assert!(!images_only.would_trim(&old, None));
+    }
+
+    fn folder(uuid: &str, name: &str, updated_at: &str) -> SyncFolder {
+        SyncFolder {
+            uuid: uuid.to_string(),
+            name: name.to_string(),
+            icon: None,
+            color: None,
+            position: 0,
+            created_at: "2026-01-01 09:00:00".to_string(),
+            updated_at: updated_at.to_string(),
+        }
+    }
+
+    async fn folder_name(db: &Database, uuid: &str) -> String {
+        sqlx::query_scalar("SELECT name FROM folders WHERE uuid = ?")
+            .bind(uuid)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap()
+    }
+
+    /// Renaming a folder on one device renames it on the others.
+    #[tokio::test]
+    async fn folder_rename_from_a_peer_is_applied() {
+        let db = setup_test_db().await;
+        let drive = DriveClient::new("unused");
+        let mut report = SyncReport::default();
+        sqlx::query(
+            "INSERT INTO folders (uuid, name, updated_at) VALUES ('rename-a', 'Work', '2026-01-01 09:00:00')",
+        )
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+        let incoming = delta(
+            Vec::new(),
+            vec![folder("rename-a", "Projects", "2026-01-02 09:00:00")],
+        );
+        apply_delta(&db, &incoming, false, &drive, &mut report)
+            .await
+            .unwrap();
+
+        assert_eq!(folder_name(&db, "rename-a").await, "Projects");
+    }
+
+    /// Folder names are unique. A rename that would collide with another local
+    /// folder is skipped — the rest of the sync must still go through.
+    #[tokio::test]
+    async fn folder_rename_onto_an_existing_name_keeps_the_local_name() {
+        let db = setup_test_db().await;
+        let drive = DriveClient::new("unused");
+        let mut report = SyncReport::default();
+        sqlx::query(
+            "INSERT INTO folders (uuid, name, updated_at) VALUES
+             ('rename-b', 'Work', '2026-01-01 09:00:00'),
+             ('rename-c', 'Projects', '2026-01-01 09:00:00')",
+        )
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+        let incoming = delta(
+            Vec::new(),
+            vec![folder("rename-b", "Projects", "2026-01-02 09:00:00")],
+        );
+        apply_delta(&db, &incoming, false, &drive, &mut report)
+            .await
+            .unwrap();
+
+        assert_eq!(folder_name(&db, "rename-b").await, "Work");
+        assert_eq!(folder_name(&db, "rename-c").await, "Projects");
+    }
+
+    #[test]
+    fn image_hash_from_a_peer_cannot_leave_the_images_folder() {
+        assert!(super::is_plain_hash(&"a".repeat(64)));
+        assert!(!super::is_plain_hash("../../evil"));
+        assert!(!super::is_plain_hash("sub\\file"));
+        assert!(!super::is_plain_hash(""));
+    }
+}
+
+#[cfg(test)]
+mod op_log_tests {
+    use super::{applied_from_legacy_cursor, is_past_orphan_grace, ops_to_apply};
+    use crate::sync::drive::DriveFile;
+    use std::collections::HashSet;
+
+    fn file(name: &str) -> DriveFile {
+        DriveFile {
+            id: format!("id-{name}"),
+            name: name.to_string(),
+            modified_time: None,
+            mime_type: None,
+            size: None,
+        }
+    }
+
+    fn names(files: Vec<&DriveFile>) -> Vec<&str> {
+        files.into_iter().map(|f| f.name.as_str()).collect()
+    }
+
+    /// The case the millis cursor lost: an op named *earlier* than one already
+    /// applied (its device's clock runs behind, or it was still uploading when the
+    /// later-named op was pulled). It has not been applied, so it must be.
+    #[test]
+    fn op_named_earlier_than_an_applied_one_is_still_applied() {
+        let ops = [file("op_b_2000.json"), file("op_c_1500.json")];
+        let applied: HashSet<String> = ["op_b_2000.json".to_string()].into();
+
+        assert_eq!(
+            names(ops_to_apply(&ops, "op_self_", &applied)),
+            ["op_c_1500.json"]
+        );
+    }
+
+    #[test]
+    fn own_and_applied_ops_are_left_out_and_the_rest_is_oldest_first() {
+        let ops = [
+            file("op_b_300.json"),
+            file("op_self_250.json"),
+            file("op_c_100.json"),
+            file("op_b_200.json"),
+        ];
+        let applied: HashSet<String> = ["op_b_200.json".to_string()].into();
+
+        assert_eq!(
+            names(ops_to_apply(&ops, "op_self_", &applied)),
+            ["op_c_100.json", "op_b_300.json"]
+        );
+    }
+
+    /// Upgrading keeps the old cursor's meaning: nothing at or before it is replayed.
+    #[test]
+    fn legacy_cursor_becomes_the_set_of_ops_named_at_or_before_it() {
+        let ops = [
+            file("op_b_100.json"),
+            file("op_b_200.json"),
+            file("op_c_201.json"),
+        ];
+
+        let mut seeded: Vec<String> = applied_from_legacy_cursor(&ops, 200).into_iter().collect();
+        seeded.sort();
+        assert_eq!(seeded, ["op_b_100.json", "op_b_200.json"]);
+        assert!(applied_from_legacy_cursor(&ops, 0).is_empty());
+    }
+
+    /// A peer uploads image files before the op that references them, so a fresh
+    /// unreferenced image is not an orphan yet.
+    #[test]
+    fn only_old_unreferenced_images_are_pruned() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-14T12:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let with_time = |ts: Option<&str>| DriveFile {
+            modified_time: ts.map(String::from),
+            ..file("img_abc.png")
+        };
+
+        assert!(!is_past_orphan_grace(
+            &with_time(Some("2026-12-14T11:59:00Z")),
+            now
+        ));
+        assert!(is_past_orphan_grace(
+            &with_time(Some("2026-12-12T11:00:00Z")),
+            now
+        ));
+        // No usable timestamp: keep the file rather than guess.
+        assert!(!is_past_orphan_grace(&with_time(None), now));
+    }
 }
 
 #[cfg(test)]

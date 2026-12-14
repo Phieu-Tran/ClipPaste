@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0] - 2026-12-14
+
+Update every synced device to this version: a "Clear all" from a 2.2.0 device is ignored by older versions, and older versions do not sync folder renames.
+
+### Fixed
+
+- **Copying a spreadsheet cell saved a picture of the cell**: Excel, OneNote and similar apps put a rendered image next to the copied text, and the image won. Text now wins when both are on the clipboard — unless the text only points at the image (a browser's "Copy image" adds the image URL), in which case the image is kept.
+- **Renaming a folder did not sync**: other devices kept the old name. Renames now follow the same last-change-wins rule as everything else; if another folder on the receiving device already has that name, that device keeps its current name.
+- **Synced clips fell out of their folder**: a sync applied clips before folders, so a clip whose folder arrived in the same batch — every folder on a newly connected device, or a folder created and filled between two syncs — was stored without a folder and stayed that way. Folders are now applied first.
+- **A deleted clip could come back after a sync**: if another device compacted (or pushed an edit of that clip) before this device had uploaded the deletion, the clip was re-created here from the other device's copy while being deleted everywhere else. Local deletions now win over incoming copies; the same goes for folders and scratchpad notes.
+- **Synced images could stay broken**: an image clip that arrived before its file had been uploaded (or whose download failed) was never retried. Image files are now uploaded before the change that references them, and every sync re-fetches files that local image clips are missing.
+- **A device's changes could be skipped by the others for good**: which uploads still had to be applied was decided by comparing a timestamp in the file name — taken from the uploading device's clock — with the newest one already applied. An upload from a device whose clock ran behind, or one that was still in flight while a later-named one was applied, counted as "already seen" and was later deleted unread by a compaction. Each device now remembers exactly which uploads it has applied.
+- **Two devices compacting at the same moment could erase each other's changes**: the second snapshot overwrote the first. A device now re-checks the snapshot right before replacing it and skips the compaction if it changed.
+- **A device with "sync images" off dropped every image clip from the shared snapshot when it compacted**; it now carries them over from Drive.
+- **Deletions could be forgotten by a compaction**: a snapshot only listed deletions made on the device that wrote it, so a third device that had not synced yet kept the deleted clip. Received deletions are now kept on record too.
+- **Freshly uploaded images could be pruned as orphans** by another device's compaction before the change referencing them arrived. Unreferenced images are now kept for 24 hours.
+- **Auto-sync stayed off after reconnecting Google Drive**: disconnecting stopped the background task for good; it now just idles until sync is enabled again. Connecting a *different* Google account also resets the sync progress markers, so that account receives the full history instead of only later changes.
+- **Abandoned Google sign-in never finished**: closing the browser tab without answering left "Connect" spinning until the app was restarted — the 5-minute timeout was never actually applied. It is now, and a denied sign-in reports the real reason.
+- **Backup restored on a second PC broke sync between the two**: the restored database kept the first PC's device id, so each machine skipped the other's uploads as "its own". Importing a backup now assigns a new device id.
+- **Export, import and "Save image as" failed for paths with accented characters**: the Windows file dialogs returned the path in a legacy code page (`D:\Sao lưu\…` came back as `D:\Sao luu\…`). They now return UTF-8.
+- **Paste was dropped when a clip was chosen while the window was still sliding in**: the clipboard was written but the window stayed open and nothing was pasted. The paste now waits for the running animation.
+- **Pasting from the scratchpad un-maximized the target window**: focus was restored with `SW_RESTORE`, which also restores a maximized window to its normal size. It is now only used for minimized windows.
+- **Type filter was lost when the window reopened**: with e.g. "Images" selected, hiding and showing the window listed every clip under a still-active filter chip.
+- **Process handle leak**: the source-app lookup opened a process handle on every clipboard change and every hotkey press and never closed it.
+- **Library "Last 7 / 30 days" filter was off by the UTC offset** (7 hours short in UTC+7).
+- **English-only messages in the main window**: delete/copy/pin/note/sensitive toasts and the sync interval options now follow the selected language.
+- The clip list kept re-requesting the same page while scrolled to the end of the 500-clip in-memory limit.
+
+### Security
+
+- **Google sign-in is bound to the request that started it** (`state` parameter + PKCE). The loopback callback previously accepted any authorization code, so a local page or process that found the port could have linked ClipPaste to a Google account of its choosing — and the clipboard history would have synced there.
+- **Backups no longer contain the Google Drive tokens**: the exported database used to include the OAuth refresh token in plain text.
+- **Images copied from an ignored app are no longer written to disk**: the image file was saved before the ignored-app check, so a screenshot copied from an ignored app stayed in the images folder although no clip was recorded.
+- Image file names received through sync are validated before they are used as a path.
+
+### Changed
+
+- **Backend dependencies**: `sqlx` 0.8 → 0.9, `sha2` 0.10 → 0.11, `base64` 0.22 → 0.23, `rand` 0.8 → 0.10, `lru` 0.12 → 0.19, `dark-light` 2 → 3, Tauri 2.13.0 → 2.13.1, plus a `cargo update`. `argon2` and `chacha20poly1305` are gone together with the sync-encryption code that was never wired in (no UI, no callers). `rustls` 0.23.49 deprecates the `ring` crypto provider; it is kept (the Tauri stack still links only `ring`).
+- **Frontend dependencies**: Vite 8.4.3, ESLint 10.17, typescript-eslint 8.75, lucide-react 1.91, `@tanstack/react-virtual` 3.15 and other patch updates. TypeScript stays on 6.0 until typescript-eslint supports 7.
+- **"Clear all", "Remove duplicates" and the manual "older than N days" cleanups now sync**: other devices used to keep everything, and handed the cleared clips back to the device that cleared them the next time one of them wrote a snapshot. As on the device that runs the action, a clip that is pinned or in a folder is never removed — including one pinned or filed on another device since its last sync.
+- **History limits stay per device**: the automatic limits (maximum items, auto-delete after N days, image auto-delete) are not synced, and a device no longer takes back from a device with a longer history the clips its own limits would delete again right away.
+- **Sync no longer sends a peer's changes straight back**: everything pulled in a sync used to be re-uploaded at the end of the same sync, roughly doubling the uploads and the number of files that trigger a compaction.
+- **Export takes a consistent snapshot** (`VACUUM INTO`) instead of copying the live database file.
+
+---
+
 ## [2.1.1] - 2026-12-05
 
 ### Fixed
