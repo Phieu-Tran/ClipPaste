@@ -41,6 +41,7 @@ export interface Settings {
   mica_effect?: string;
   auto_paste: boolean;
   sensitive_detection: boolean;
+  tamper_detection: boolean;
   ignore_ghost_clips: boolean;
   data_directory?: string;
 }

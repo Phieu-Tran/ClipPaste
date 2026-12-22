@@ -18,6 +18,7 @@ const smokeSettings: Settings = {
   mica_effect: 'clear',
   auto_paste: true,
   sensitive_detection: true,
+  tamper_detection: true,
   ignore_ghost_clips: true,
 };
 

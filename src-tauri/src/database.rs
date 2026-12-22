@@ -768,6 +768,26 @@ impl Database {
     }
 
     async fn setup_search_fts(&self) -> Result<(), sqlx::Error> {
+        // Some databases that went through an early FTS version kept the index's
+        // backing tables without the index itself, and creating it then fails for
+        // good. They hold derived data only, so drop them and rebuild.
+        let index_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'clips_fts')",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        if !index_exists {
+            for sql in [
+                "DROP TABLE IF EXISTS clips_fts_data",
+                "DROP TABLE IF EXISTS clips_fts_idx",
+                "DROP TABLE IF EXISTS clips_fts_content",
+                "DROP TABLE IF EXISTS clips_fts_docsize",
+                "DROP TABLE IF EXISTS clips_fts_config",
+            ] {
+                sqlx::query(sql).execute(&self.pool).await?;
+            }
+        }
+
         sqlx::query(
             "CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(uuid UNINDEXED, text_preview, note)",
         )
@@ -1594,5 +1614,47 @@ impl Database {
         .await?;
 
         Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod search_index_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn leftover_index_tables_do_not_block_the_search_index() {
+        let dir = std::env::temp_dir().join(format!("clippaste_fts_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::new(dir.join("test.db").to_str().unwrap(), &dir).await;
+        db.migrate().await.unwrap();
+
+        // The state seen in the wild: backing tables present, index and triggers
+        // gone, schema still one version behind, clips already recorded.
+        for sql in [
+            "DROP TRIGGER clips_fts_ai",
+            "DROP TRIGGER clips_fts_ad",
+            "DROP TRIGGER clips_fts_au",
+            "DROP TABLE clips_fts",
+            "CREATE TABLE clips_fts_data (id INTEGER PRIMARY KEY, block BLOB)",
+            "CREATE TABLE clips_fts_config (k PRIMARY KEY, v) WITHOUT ROWID",
+            "INSERT INTO clips (uuid, clip_type, content, text_preview, content_hash)
+             VALUES ('a', 'text', 'docker ps', 'docker ps', 'h')",
+        ] {
+            sqlx::query(sql).execute(&db.pool).await.unwrap();
+        }
+        db.set_schema_version(13).await;
+
+        db.migrate().await.unwrap();
+
+        let hits: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM clips_fts WHERE clips_fts MATCH 'docker'")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        assert_eq!(hits, 1);
+        assert_eq!(db.get_schema_version().await, 14);
+
+        db.pool.close().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

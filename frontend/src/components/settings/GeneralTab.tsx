@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Paintbrush,
   ShieldAlert,
+  Siren,
   Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -505,6 +506,24 @@ export function GeneralTab({
           >
             <div
               className={`h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${settings.sensitive_detection ? 'translate-x-5' : 'translate-x-0.5'}`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between rounded-lg border border-border bg-accent/20 p-3">
+          <div className="flex min-w-0 items-start gap-2">
+            <Siren size={15} className="mt-0.5 shrink-0 text-amber-400" />
+            <div className="min-w-0">
+              <span className="text-sm font-medium">{t('general.tamperDetection')}</span>
+              <p className="text-xs text-muted-foreground">{t('general.tamperDetectionHint')}</p>
+            </div>
+          </div>
+          <button
+            onClick={() => updateSetting('tamper_detection', !settings.tamper_detection)}
+            className={`h-6 w-11 shrink-0 rounded-full transition-colors ${settings.tamper_detection ? 'bg-primary' : 'bg-accent'}`}
+          >
+            <div
+              className={`h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${settings.tamper_detection ? 'translate-x-5' : 'translate-x-0.5'}`}
             />
           </button>
         </div>

@@ -561,11 +561,16 @@ pub fn init(app: &AppHandle, db: Arc<Database>) {
         // On macOS, frontmostApplication returns the current foreground app,
         // which may change during the 150ms debounce window.
         let source_app_info = get_clipboard_owner_app_info();
+        let observed_at = std::time::Instant::now();
 
         // DEBOUNCE LOGIC:
         let current_count = DEBOUNCE_COUNTER.fetch_add(1, Ordering::SeqCst) + 1;
 
         tauri::async_runtime::spawn(async move {
+            // Before the debounce: a rewrite that lands within it would otherwise
+            // hide the text it replaced.
+            check_for_tampering(&app, &db, &source_app_info, observed_at).await;
+
             let debounce_ms = get_cached_setting("debounce_ms")
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(150);
@@ -591,6 +596,41 @@ type SourceAppInfo = (
     Option<String>,
     bool,
 );
+
+/// Compare this clipboard change with the previous one and warn the user if
+/// another program rewrote what they copied (see `tamper`).
+async fn check_for_tampering(
+    app: &AppHandle,
+    db: &Database,
+    source_app_info: &SourceAppInfo,
+    observed_at: std::time::Instant,
+) {
+    let enabled = get_cached_setting("tamper_detection")
+        .and_then(|v| v.parse::<bool>().ok())
+        .unwrap_or(true);
+    if !enabled {
+        return;
+    }
+    let Ok(text) = read_text().await else {
+        return;
+    };
+
+    // Only a real clipboard owner identifies the program; the foreground-window
+    // fallback says who the user is looking at, not who wrote the clipboard.
+    let (_, _, exe_name, full_path, is_explicit_owner) = source_app_info;
+    let owner = if *is_explicit_owner {
+        full_path
+            .clone()
+            .or_else(|| exe_name.clone())
+            .and_then(crate::tamper::owner_id)
+    } else {
+        None
+    };
+
+    if let Some(finding) = crate::tamper::observe(&text, owner, observed_at) {
+        crate::tamper::report(app, db, &finding).await;
+    }
+}
 
 /// Detect if text content contains sensitive information (API keys, passwords, credit cards, etc.)
 pub fn detect_sensitive(text: &str) -> Option<String> {

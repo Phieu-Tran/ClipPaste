@@ -129,6 +129,7 @@ pub async fn get_settings(
         "mica_effect": "clear",
         "auto_paste": true,
         "sensitive_detection": true,
+        "tamper_detection": true,
         "ignore_ghost_clips": false,
         "image_auto_delete": false,
         "image_delete_days": 14
@@ -147,6 +148,7 @@ pub async fn get_settings(
                 "ignore_ghost_clips"
                 | "auto_paste"
                 | "sensitive_detection"
+                | "tamper_detection"
                 | "image_auto_delete" => {
                     if let Ok(b) = value.parse::<bool>() {
                         settings[&key] = serde_json::json!(b);
@@ -186,6 +188,7 @@ const BOOL_SETTINGS: &[&str] = &[
     "image_auto_delete",
     "auto_paste",
     "sensitive_detection",
+    "tamper_detection",
     "ignore_ghost_clips",
 ];
 

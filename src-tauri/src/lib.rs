@@ -39,6 +39,7 @@ mod constants;
 mod database;
 mod models;
 pub mod sync;
+mod tamper;
 pub mod utils;
 
 #[cfg(test)]
@@ -229,6 +230,15 @@ pub fn run_app() {
     let db_arc = Arc::new(db);
 
     builder
+        // Must be the first plugin: a second launch exits here, before it can
+        // register hotkeys or start another clipboard listener.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            log::info!("Already running: showing the existing window");
+            hide_scratchpad_window(app);
+            if let Some(win) = app.get_webview_window("main") {
+                position_window_at_bottom(&win);
+            }
+        }))
         .plugin(build_log_plugin().build())
         .plugin(tauri_plugin_clipboard_x::init())
         .plugin(tauri_plugin_autostart::init(
@@ -237,6 +247,7 @@ pub fn run_app() {
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(db_arc.clone())
@@ -734,6 +745,7 @@ fn spawn_cache_loading(db: Arc<Database>) {
     tauri::async_runtime::spawn(async move {
         clipboard::load_search_cache(&db.pool).await;
         clipboard::load_settings_cache(&db.pool).await;
+        tamper::load_known_addresses(clipboard::get_cached_setting(tamper::KNOWN_ADDRESSES_KEY));
         clipboard::load_app_icons_cache(&db.pool).await;
 
         // Defer cleanup scans so they don't block the first render.

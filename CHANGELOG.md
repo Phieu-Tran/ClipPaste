@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.1] - 2026-12-22
+
+### Added
+
+- **Clipboard tamper warning**: ClipPaste now notices when another program rewrites what you just copied — the way clipboard-hijacking malware swaps a cryptocurrency address for its own — and shows a desktop notification plus a warning in the app. An address that was swapped in once is remembered, so text that arrives already rewritten (for example over Remote Desktop) is flagged too. On by default; turn it off under Settings → General.
+
+### Fixed
+
+- **ClipPaste could run several times at once**: every launch started another process, each recording the clipboard into the same database. Launching it again now shows the window of the one already running.
+- **The search index was never built on some older databases**: leftovers of an early index version made its creation fail on every start, so search only covered the newest 50,000 clips. The leftovers are now removed and the index is rebuilt.
+
+---
+
 ## [2.2.0] - 2026-12-14
 
 Update every synced device to this version: a "Clear all" from a 2.2.0 device is ignored by older versions, and older versions do not sync folder renames.

@@ -123,10 +123,33 @@ export function useWindowLifecycle(opts: UseWindowLifecycleOptions) {
       });
     });
 
+    // Another program rewrote what the user just copied (backend `tamper.rs`).
+    // The toast stays until dismissed: the window is usually hidden when it fires.
+    const unlistenTamper = listen<{ kind: string; inserted: string }>(
+      'clipboard-tamper',
+      (event) => {
+        const { kind, inserted } = event.payload;
+        const title =
+          kind === 'address_swap'
+            ? i18n.t('toast.tamperAddressSwap')
+            : kind === 'known_address'
+              ? i18n.t('toast.tamperKnownAddress')
+              : i18n.t('toast.tamperRewritten');
+        toast.warning(title, {
+          id: `tamper:${inserted}`,
+          description: i18n.t('toast.tamperDetail', { inserted }),
+          duration: Infinity,
+          closeButton: true,
+        });
+      }
+    );
+
     return () => {
-      unlistenClipboard.then((unlisten) => {
-        if (typeof unlisten === 'function') unlisten();
-      });
+      for (const pending of [unlistenClipboard, unlistenTamper]) {
+        pending.then((unlisten) => {
+          if (typeof unlisten === 'function') unlisten();
+        });
+      }
     };
   }, [debouncedFolderRefreshRef]);
 

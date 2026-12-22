@@ -104,6 +104,8 @@ pub async fn clipboard_write_text(
         return Err(format!("Failed to write clipboard text: {}", last_err));
     }
 
+    crate::tamper::note_own_write(text);
+
     Ok(())
 }
 
